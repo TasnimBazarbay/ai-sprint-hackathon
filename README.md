@@ -42,6 +42,8 @@ streamlit run app.py
 | `pitch/PITCH.md` | Структура 3-минутного питча и ответы на вопросы жюри |
 | `docs/RESEARCH.md` | Ресерч: спонсоры, проблемы региона в цифрах, прогноз кейсов |
 | `docs/TEMPLATES.md` | Шаблоны с GitHub под нестандартные кейсы |
+| `docs/AI_TOOLS.md` | Кто какой AI-аккаунт использует + готовые промпты |
+| `AGENTS.md` | Контекст для Codex / ChatGPT |
 | `CLAUDE.md` | Контекст для Claude Code — он прочитает его сам |
 
 Полный план команды: [Claude Doc](https://claude.ai/artifact/MAuVPHG8bFFwZWVD4TRTy9)
