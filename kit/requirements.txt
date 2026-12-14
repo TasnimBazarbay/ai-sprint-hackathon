@@ -1,0 +1,8 @@
+streamlit
+pandas
+plotly
+scikit-learn
+pypdf
+python-docx
+anthropic
+openai
