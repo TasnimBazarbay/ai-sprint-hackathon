@@ -89,19 +89,39 @@ def _offline(text: str) -> dict:
         "reply_ru": f"Ваше обращение принято и передано: {owner}. Ответ поступит в установленный срок.",
         "reply_kz": f"Сіздің өтінішіңіз қабылданып, {owner} жіберілді. Жауап белгіленген мерзімде беріледі.",
         "mode": "offline",
+        "score": score,
     }
 
 
+def _llm(text: str) -> dict:
+    res = llm.chat_json(
+        SYSTEM.format(
+            cats=", ".join(CATEGORIES),
+            owners="; ".join(f"{c} -> {i['owner']}" for c, i in CATEGORIES.items()),
+        ),
+        text,
+    )
+    res["mode"] = llm.provider_name()
+    return res
+
+
 def classify(text: str) -> dict:
+    """Умная маршрутизация моделей:
+    1) дешёвые правила проверяют КАЖДОЕ обращение (мгновенно, бесплатно, без интернета);
+    2) AI-модель вызывается только если правила не уверены (0–1 совпадение или «Другое");
+    3) срочные обращения сразу помечаются для оповещения на дашборде.
+    Поле route показывает, кто принял решение: «правила» или «AI»."""
+    r = _offline(text)
+    confident = r["score"] >= 2 and r["category"] != "Другое"
+    if confident or llm.provider_name() == "offline":
+        r["route"] = "правила"
+        return r
     try:
-        res = llm.chat_json(
-            SYSTEM.format(
-                cats=", ".join(CATEGORIES),
-                owners="; ".join(f"{c} -> {i['owner']}" for c, i in CATEGORIES.items()),
-            ),
-            text,
-        )
-        res["mode"] = llm.provider_name()
+        res = _llm(text)
+        res["route"] = "AI"
+        if r["urgency"] == "высокая":  # правила на срочность не понижаем
+            res["urgency"] = "высокая"
         return res
     except Exception:
-        return _offline(text)
+        r["route"] = "правила (AI недоступен)"
+        return r

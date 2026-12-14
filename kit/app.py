@@ -45,6 +45,7 @@ with tab1:
             st.subheader(f"{color} {r.get('category')}")
             st.write(f"**Срочность:** {r.get('urgency')}  ·  **Район:** {r.get('district') or '—'}")
             st.write(f"**Ответственный:** {r.get('owner')}")
+            st.caption(f"Решение приняли: {r.get('route', '—')}")
             st.info(r.get("summary", ""))
             st.write("**Черновик ответа (рус):**", r.get("reply_ru", ""))
             st.write("**Жауап жобасы (қаз):**", r.get("reply_kz", ""))
@@ -60,10 +61,11 @@ with tab1:
         for i, t in enumerate(df["text"].head(n)):
             out.append(appeals.classify(t))
             bar.progress((i + 1) / n)
-        st.session_state.batch = pd.concat([df.head(n).reset_index(drop=True), pd.DataFrame(out)[["category", "urgency", "owner"]]], axis=1)
+        st.session_state.batch = pd.concat([df.head(n).reset_index(drop=True), pd.DataFrame(out)[["category", "urgency", "owner", "route"]]], axis=1)
     if "batch" in st.session_state:
         b = st.session_state.batch
-        m1, m2, m3, m4 = st.columns(4)
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m5.metric("Без вызова AI", f"{b.route.str.startswith('правила').mean():.0%}", help="Доля обращений, которые уверенно разобрали бесплатные правила — экономия на модели")
         m1.metric("Обращений", len(b))
         m2.metric("Срочных", int((b.urgency == "высокая").sum()))
         m3.metric("Категорий", b.category.nunique())
