@@ -254,13 +254,22 @@ def alert_text(feeder: str, fc: pd.DataFrame, threshold: float, p_alert: float) 
     risky = fc[fc.p_exceed >= p_alert]
     peak = fc.loc[fc.forecast.idxmax()]
     if risky.empty:
+        near = fc.p_exceed.max() >= 0.25 or peak.forecast >= 0.95 * threshold
+        if near:
+            lvl = "внимание"
+            ru = (f"{feeder}: нагрузка приближается к порогу {threshold:.2f} МВт — пик {peak.forecast:.2f} МВт "
+                  f"({peak.forecast / threshold:.0%} порога) около {peak.time:%H:%M}, вероятность превышения {fc.p_exceed.max():.0%}. "
+                  f"Рекомендация: держать участок на контроле, проверить резерв соседнего фидера.")
+            kz = (f"{feeder}: жүктеме {threshold:.2f} МВт шегіне жақындап келеді — {peak.time:%H:%M} шамасында {peak.forecast:.2f} МВт "
+                  f"(шектің {peak.forecast / threshold:.0%}), асу ықтималдығы {fc.p_exceed.max():.0%}. Ұсыныс: учаскені бақылауда ұстау.")
+            return lvl, ru, kz
         lvl = "норма"
         ru = f"{feeder}: превышения порога {threshold:.2f} МВт в ближайшие {len(fc)} ч не ожидается. Максимум {peak.forecast:.2f} МВт в {peak.time:%H:%M}."
         kz = f"{feeder}: алдағы {len(fc)} сағатта {threshold:.2f} МВт шегінен асу күтілмейді. Ең жоғары жүктеме {peak.time:%H:%M}-де {peak.forecast:.2f} МВт."
         return lvl, ru, kz
     first = risky.iloc[0]
     hrs_to = int((first.time - fc.time.iloc[0]).total_seconds() // 3600) + 1
-    lvl = "тревога" if risky.p_exceed.max() >= 0.8 else "внимание"
+    lvl = "тревога"
     cause = "жара и кондиционеры" if first.temp >= 28 else ("мороз и обогреватели" if first.temp <= 0 else "вечерний пик потребления")
     ru = (f"{feeder}: через ~{hrs_to} ч ({first.time:%H:%M}) вероятность превышения порога {threshold:.2f} МВт — {first.p_exceed:.0%}. "
           f"Пик {peak.forecast:.2f} МВт ({peak.forecast / threshold:.0%} порога) около {peak.time:%H:%M}, температура {first.temp:.0f} °C, причина: {cause}. "
