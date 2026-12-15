@@ -72,10 +72,10 @@ def summarize(name, fc, thr, p_alert=0.5):
             "temp_c": round(float(fc.temp.mean()), 1), "text_ru": ru, "text_kz": kz}
 
 
-def main(out="data/map_data.json"):
-    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+def build(weather=None, fetch=True):
+    """Возвращает словарь для карты (тот же формат, что map_data.json)."""
     now = pd.Timestamp.now(tz="Asia/Aqtobe").tz_localize(None).floor("h")
-    w = energy.fetch_weather_forecast(HOURS)
+    w = weather if weather is not None else (energy.fetch_weather_forecast(HOURS) if fetch else None)
     result = {"generated_at": now.isoformat(), "weather_source": "open-meteo" if w is not None else "synthetic",
               "data_note": "Нагрузка — синтетические данные по климату Атырау; координаты районов примерные.",
               "legend": COLORS, "scenarios": SCENARIOS, "times": {k: v[0] for k, v in TIMES.items()}, "districts": []}
@@ -110,6 +110,12 @@ def main(out="data/map_data.json"):
                              "p": round(float(r.p_exceed), 3), "temp": round(float(r.temp), 1)} for r in fc.itertuples()]
             d["scenarios"][sk] = sc
         result["districts"].append(d)
+    return result
+
+
+def main(out="data/map_data.json"):
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    result = build()
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=1)
     print("saved", out)

@@ -207,8 +207,8 @@ tr.click{cursor:pointer}tr.click:hover{background:rgba(215,242,91,.07)}
 body.panel-open .credit{right:520px}
 .series text{font:10px var(--mono);fill:var(--soft)}
 #flicker{position:absolute;inset:0;pointer-events:none;opacity:0;background:rgba(255,60,40,.18);mix-blend-mode:multiply}
-#flicker.on{animation:flick 3.2s steps(1) infinite}
-@keyframes flick{0%{opacity:.0}8%{opacity:.9}10%{opacity:.1}14%{opacity:.8}18%{opacity:0}60%{opacity:0}62%{opacity:.7}64%{opacity:0}100%{opacity:0}}
+#flicker.on{animation:flick 4s ease-in-out infinite}
+@keyframes flick{0%,100%{opacity:.15}50%{opacity:.55}}  /* плавное затемнение, без вспышек: безопасно для светочувствительных людей */
 </style>
 </head>
 <body>

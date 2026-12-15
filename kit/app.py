@@ -151,7 +151,31 @@ fig.add_vline(x=df_f.time.iloc[origin], line_dash="dot", line_color="#94a3b8")
 fig.update_layout(height=430, margin=dict(l=10, r=10, t=10, b=10), yaxis_title="МВт", legend=dict(orientation="h", y=-0.15))
 st.plotly_chart(fig, key="main_chart")
 
-tab1, tab2, tab3 = st.tabs(["🗺️ Ситуационный центр", "✅ Проверка на истории", "ℹ️ Как это работает"])
+tab0, tab1, tab2, tab3 = st.tabs(["🌍 Карта города", "🗺️ Ситуационный центр", "✅ Проверка на истории", "ℹ️ Как это работает"])
+
+# ---------------- 3D-карта (фронтенд из map/template.html + живые прогнозы модели)
+with tab0:
+    @st.cache_data(show_spinner=False, ttl=3600)
+    def map_html(hour_key: str) -> str:
+        import json as _json
+        from pathlib import Path as _P
+        import export_map_json
+        data = export_map_json.build()
+        payload = _json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+        tpl = (_P(__file__).resolve().parent.parent / "map" / "template.html").read_text(encoding="utf-8")
+        return tpl.replace("/*__MAPDATA__*/null", payload, 1)
+
+    try:
+        with st.spinner("Готовлю карту: прогнозы модели по всем районам и сценариям…"):
+            html = map_html(pd.Timestamp.now(tz="Asia/Aqtobe").strftime("%Y-%m-%d %H"))
+        if hasattr(st, "iframe"):
+            st.iframe(html, height=820)
+        else:  # старые версии Streamlit
+            import streamlit.components.v1 as components
+            components.html(html, height=820, scrolling=False)
+        st.caption("Цвета, проценты и тексты на карте — прогнозы ML-модели «Жарық Сақшы» (обновляются раз в час). Координаты районов примерные.")
+    except Exception as e:
+        st.warning(f"Карта не загрузилась: {e}. Остальные вкладки работают.")
 
 # ---------------- ситуационный центр
 with tab1:
