@@ -44,6 +44,29 @@ def synthetic_temperature(idx: pd.DatetimeIndex, seed: int = 0) -> np.ndarray:
     return season + daily + 1.6 * walk + rng.normal(0, 0.6, n)
 
 
+REAL_WEATHER_CSV = __import__("pathlib").Path(__file__).parent / "data" / "atyrau_weather_hourly.csv"
+
+
+def real_temperature() -> pd.Series | None:
+    """Реальная почасовая температура Атырау (Open-Meteo, реанализ ERA5), если файл есть в kit/data/.
+    Ищет колонку времени (time/date/datetime), температуры (temperature_2m/temp) и, если есть, колонку места — берёт Атырау."""
+    if not REAL_WEATHER_CSV.exists():
+        return None
+    try:
+        df = pd.read_csv(REAL_WEATHER_CSV)
+        cols = {c.lower(): c for c in df.columns}
+        tcol = next(cols[c] for c in cols if c in ("time", "datetime", "date", "timestamp"))
+        vcol = next(cols[c] for c in cols if c.startswith("temperature_2m") or c in ("temp", "temperature", "t2m"))
+        loc = next((cols[c] for c in cols if c in ("district", "location", "place", "city", "name", "район", "raion")), None)
+        if loc is not None:
+            m = df[loc].astype(str).str.lower().str.contains("атырау|atyrau")
+            df = df[m] if m.any() else df[df[loc] == df[loc].iloc[0]]
+        s = pd.Series(df[vcol].astype(float).values, index=pd.to_datetime(df[tcol]).dt.tz_localize(None) if pd.to_datetime(df[tcol]).dt.tz is not None else pd.to_datetime(df[tcol]))
+        return s[~s.index.duplicated()].sort_index()
+    except Exception:
+        return None
+
+
 def fetch_weather_forecast(hours: int = 48) -> pd.DataFrame | None:
     """Реальный почасовой прогноз температуры для Атырау. None — если нет интернета."""
     url = (
@@ -74,6 +97,10 @@ def _synthetic_full(feeder: str, start: str) -> pd.DataFrame:
     rng = np.random.default_rng(p["seed"])
     idx = pd.date_range(start, SERIES_END, freq="h", inclusive="left")
     t = synthetic_temperature(idx, p["seed"])
+    real = real_temperature()
+    if real is not None:  # реальная погода Атырау там, где она есть; дальше — синтетика
+        r = real.reindex(idx)
+        t = np.where(r.notna().values, r.values, t)
     h = idx.hour.values
     dow = idx.dayofweek.values
     # суточный профиль: утро 8–9, вечер 19–22, ночью минимум
