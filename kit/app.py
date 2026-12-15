@@ -136,10 +136,10 @@ if st.button("📨 Отправить предупреждение в Telegram �
 hist = df_f.iloc[max(0, origin - 72): origin + 1]
 fact = df_f.iloc[origin + 1: origin + 1 + horizon] if origin + horizon < len(df_f) else None
 fig = go.Figure()
-fig.add_trace(go.Scatter(x=fc.time, y=fc.high, line=dict(width=0), showlegend=False, hoverinfo="skip"))
-fig.add_trace(go.Scatter(x=fc.time, y=fc.low, fill="tonexty", fillcolor="rgba(59,130,246,0.18)", line=dict(width=0), name="80% интервал"))
+fig.add_trace(go.Scatter(x=fc.time, y=fc.high, mode="lines", line=dict(width=0), showlegend=False, hoverinfo="skip"))
+fig.add_trace(go.Scatter(x=fc.time, y=fc.low, mode="lines", fill="tonexty", fillcolor="rgba(59,130,246,0.18)", line=dict(width=0), name="80% интервал"))
 fig.add_trace(go.Scatter(x=hist.time, y=hist.load_mw, name="Факт (история)", line=dict(color="#334155", width=2)))
-fig.add_trace(go.Scatter(x=fc.time, y=fc.forecast, name="Прогноз", line=dict(color="#2563eb", width=3)))
+fig.add_trace(go.Scatter(x=fc.time, y=fc.forecast, name="Прогноз", mode="lines", line=dict(color="#2563eb", width=3)))
 if fact is not None and mode.startswith("День") and not temp_shift:
     fig.add_trace(go.Scatter(x=fact.time, y=fact.load_mw, name="Что было на самом деле", line=dict(color="#16a34a", width=2, dash="dot")))
 risk = fc[fc.p_exceed >= p_alert]
