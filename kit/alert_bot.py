@@ -94,7 +94,7 @@ def send(text: str, dry: bool):
         return
     r = requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage",
                       data={"chat_id": CHAT_ID, "text": text}, timeout=15)
-    if not r.json().get("ok"):
+    if not r.ok or not r.json().get("ok"):
         print("Telegram ответил ошибкой:", r.text[:300])
 
 
@@ -108,32 +108,39 @@ def main():
     ap.add_argument("--lang", choices=["ru", "kz", "both"], default="both")
     ap.add_argument("--min-p", type=float, default=0.5, help="порог вероятности превышения (0–1), по умолчанию 0.5")
     ap.add_argument("--districts-only", action="store_true", help="без отдельных ТП")
+    ap.add_argument("--cached", action="store_true", help="не пересчитывать, взять сохранённый data/map_data.json (быстро, но может быть устаревшим)")
     args = ap.parse_args()
     if args.demo:
         args.moment, args.once, args.districts_only = "plus6", True, True
     if not args.dry_run and not TOKEN:
         sys.exit("Нет токена. Задайте TELEGRAM_TOKEN (см. начало файла) или запустите с --dry-run.")
 
-    alerted = set()
+    alerted, names = set(), {}
     first = True
     while True:
         try:
-            md = load_forecasts(fresh=not first or not args.once)
+            if first:
+                print("Считаю свежий прогноз моделей (на ноутбуке ≈ 40 с)…" if not args.cached else "Беру сохранённый прогноз.")
+            md = load_forecasts(fresh=not args.cached)
+            if first:
+                print("Прогноз от", md["generated_at"].replace("T", " "))
             al = alerts(md, args.scenario, args.moment, args.min_p)
             if args.districts_only:
                 al = [a for a in al if a["kind"] == "district"]
             if first:
                 n_d = sum(a["kind"] == "district" for a in al)
                 tp_part = "" if args.districts_only else f", ТП {len(al) - n_d} из {len(md.get('transformers', []))}"
-                send(f"Жарық Сақшы следит за сетью Атырау · {datetime.now():%d.%m %H:%M}\n"
+                send(f"Жарық Сақшы следит за сетью Атырау · прогноз от {md['generated_at'][8:10]}.{md['generated_at'][5:7]} {md['generated_at'][11:16]}\n"
                      f"Тревога ({md['times'][args.moment].lower()}): районов {n_d} из {len(md['districts'])}{tp_part}", args.dry_run)
             keys = {a["key"] for a in al}
+            names.update({a["key"]: a["name"] for a in al})
             for a in al:
                 if a["key"] not in alerted:
                     send(message(a, md, args.scenario, args.moment, args.lang), args.dry_run)
                     time.sleep(0.5)
             for k in alerted - keys:
-                send(f"✅ Жарық Сақшы · {k}: риск снизился, тревога снята", args.dry_run)
+                send(f"✅ Жарық Сақшы · {names.get(k, k)}: риск снизился, тревога снята\n"
+                     f"✅ {names.get(k, k)}: қауіп азайды, дабыл алынды", args.dry_run)
             alerted = keys
         except Exception as e:
             print("Ошибка:", e)
