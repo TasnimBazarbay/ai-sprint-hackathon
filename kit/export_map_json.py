@@ -72,6 +72,61 @@ def summarize(name, fc, thr, p_alert=0.5):
             "temp_c": round(float(fc.temp.mean()), 1), "text_ru": ru, "text_kz": kz}
 
 
+_MODELS = {}  # (участок, дата) -> модель: обучение на данных до начала теста не меняется в течение дня
+
+
+def fitted(name, df, thr, ts, max_iter=400):
+    key = (name, str(df.time.iloc[-1].date()), round(thr, 3), max_iter)
+    if key not in _MODELS:
+        _MODELS[key] = energy.PeakForecaster(max_iter=max_iter).fit(df, ts, threshold=thr)
+    return _MODELS[key]
+
+
+def scenario_forecast(model, df, origin, thr, base_t, sk):
+    """Прогноз на 48 ч для сценария «что если»."""
+    t = np.asarray(base_t, float).copy()
+    th = thr
+    if sk == "frost":
+        t = np.minimum(t, -30 + (t - t.mean()) * 0.3)
+    if sk == "heat":
+        t = 45 + (t - t.max())
+    if sk == "substation":
+        th = round(thr * 0.8, 2)
+    fc = forecast48(model, df, origin, th, t)
+    if sk == "peak":
+        fc[["forecast", "low", "high"]] *= 1.15
+        from scipy.stats import norm
+        fc["p_exceed"] = 1 - norm.cdf((th - fc.forecast) / model.sigma[np.arange(HOURS) % 24])
+    return fc, th
+
+
+def build_transformers(result, now, base_t):
+    """12 ТП: у каждой своя модель ИИ; координаты условные — точки внутри своего района."""
+    idx = {d["feeder"]: i for i, d in enumerate(result["districts"])}
+    out = []
+    for name, p in energy.TRANSFORMERS.items():
+        di = idx[p["feeder"]]
+        dd = result["districts"][di]
+        k = int(name.split("ТП-")[1][2]) - 1          # ТП-101 -> 0, ТП-102 -> 1 ...
+        df = energy.synthetic_load(name, end=now + pd.Timedelta(hours=1))
+        thr = energy.default_threshold(df)
+        ts = int(np.searchsorted(df.time.values, np.datetime64(energy.TEST_START)))
+        model = fitted(name, df, thr, ts, 200)
+        origin = len(df) - 1
+        a = k * 2.1 + di * 0.7
+        r = 0.45 + 0.2 * k                             # км от центра района
+        kx = 111.32 * np.cos(np.radians(dd["lat"]))
+        t = {"name": name.split(" · ")[0], "district": di, "kind": "transformer", "coords_approx": True,
+             "lat": round(dd["lat"] + r * np.sin(a) / 110.57, 5), "lon": round(dd["lon"] + r * np.cos(a) / kx, 5),
+             "threshold_mw": round(thr, 2), "scenarios": {}}
+        for sk in SCENARIOS:
+            fc, th = scenario_forecast(model, df, origin, thr, base_t, sk)
+            t["scenarios"][sk] = {tk: {kk: v for kk, v in summarize(name, fc.iloc[a_:b_], th).items() if kk not in ("text_ru", "text_kz")}
+                                  for tk, (_, a_, b_) in TIMES.items()}
+        out.append(t)
+    return out
+
+
 def build(weather=None, fetch=True):
     """Возвращает словарь для карты (тот же формат, что map_data.json)."""
     now = pd.Timestamp.now(tz="Asia/Aqtobe").tz_localize(None).floor("h")
@@ -83,7 +138,7 @@ def build(weather=None, fetch=True):
         df = energy.synthetic_load(feeder, end=now + pd.Timedelta(hours=1))
         thr = energy.default_threshold(df)
         ts = int(np.searchsorted(df.time.values, np.datetime64(energy.TEST_START)))
-        model = energy.PeakForecaster().fit(df, ts, threshold=thr)
+        model = fitted(feeder, df, thr, ts)
         origin = len(df) - 1
         base_t = w.temp.values[:HOURS] if w is not None else None
         if base_t is None or len(base_t) < HOURS:
@@ -91,25 +146,14 @@ def build(weather=None, fetch=True):
         d = {"id": did, "name": name, "feeder": feeder, "lat": lat, "lon": lon, "coords_approx": True,
              "threshold_mw": thr, "scenarios": {}}
         for sk in SCENARIOS:
-            t = np.asarray(base_t, float).copy()
-            th = thr
-            if sk == "frost":
-                t = np.minimum(t, -30 + (t - t.mean()) * 0.3)
-            if sk == "heat":
-                t = 45 + (t - t.max())
-            if sk == "substation":
-                th = round(thr * 0.8, 2)
-            fc = forecast48(model, df, origin, th, t)
-            if sk == "peak":
-                fc[["forecast", "low", "high"]] *= 1.15
-                from scipy.stats import norm
-                fc["p_exceed"] = 1 - norm.cdf((th - fc.forecast) / model.sigma[np.arange(HOURS) % 24])
+            fc, th = scenario_forecast(model, df, origin, thr, base_t, sk)
             sc = {k: summarize(name, fc.iloc[a:b], th) for k, (_, a, b) in TIMES.items()}
             sc["threshold_mw"] = th
             sc["series"] = [{"time": r.time.isoformat(), "forecast": round(r.forecast, 3), "low": round(r.low, 3), "high": round(r.high, 3),
                              "p": round(float(r.p_exceed), 3), "temp": round(float(r.temp), 1)} for r in fc.itertuples()]
             d["scenarios"][sk] = sc
         result["districts"].append(d)
+    result["transformers"] = build_transformers(result, now, base_t)
     return result
 
 

@@ -501,11 +501,11 @@ function updateColumns(){
 // Простые слова для жителя вместо технических терминов.
 function plain(m){
   const l=LV[m.status], h=m.peak_time.slice(6,11);
-  if(l==='bad') return {a:L('Высокий риск отключения','Жарықтың сөну қаупі жоғары'),
+  if(l==='bad') return {a:L('Риск перегрузки сети','Желінің шамадан тыс жүктелу қаупі'),
     p:L(`Сеть района может не выдержать нагрузку около ${h}.`,`Аудан желісі ${h} шамасында жүктемеге төтеп бермеуі мүмкін.`)};
-  if(l==='warn') return {a:L('Возможны перебои','Үзілістер болуы мүмкін'),
+  if(l==='warn') return {a:L('Нагрузка высокая','Жүктеме жоғары'),
     p:L(`Нагрузка близка к пределу около ${h}.`,`${h} шамасында жүктеме шекке жақын.`)};
-  return {a:L('Свет стабилен','Жарық тұрақты'), p:L('Перебоев не ожидается.','Үзіліс күтілмейді.')};
+  return {a:L('Свет стабилен','Жарық тұрақты'), p:L('Перегрузки не ожидается.','Шамадан тыс жүктеме күтілмейді.')};
 }
 function tipsFor(m){
   const l=LV[m.status], h=m.peak_time.slice(6,11);
@@ -548,8 +548,12 @@ function fallbackTP(){
   });
   return out;
 }
-TP=fallbackTP();
-function tpLevel(t){ const di=districtOf([t.lon,t.lat]); return [di, di>=0 ? LV[moment(DIST[di]).status] : 'none']; }
+TP=(MD.transformers&&MD.transformers.length)?MD.transformers:fallbackTP();
+if(MD.transformers&&MD.transformers.length) tpSource='model';
+function tpMoment(t){ return t.scenarios ? t.scenarios[sSel][tSel] : null; }
+function tpLevel(t){
+  if(t.scenarios) return [t.district, LV[tpMoment(t).status]];
+  const di=districtOf([t.lon,t.lat]); return [di, di>=0 ? LV[moment(DIST[di]).status] : 'none']; }
 function tpName(t){
   const kind=t.kind==='substation'?L('Подстанция','Қосалқы станция'):L('Трансформаторная подстанция','Трансформаторлық қосалқы станция');
   return t.name ? `${kind} ${t.name}` : kind;
@@ -580,7 +584,9 @@ function addTP(){
     const f=e.features[0]; if(!f) return;
     map.getCanvas().style.cursor='pointer';
     const t=TP[f.properties.k], di=f.properties.d;
-    showTip(`<b>${tpName(t)}</b><span>${di>=0?DIST[di].name+' · '+plain(moment(DIST[di])).a:L('вне выделенных районов','белгіленген аудандардан тыс')}</span>`,e.originalEvent);
+    const tm=tpMoment(t);
+    showTip(tm ? `<b>${tpName(t)}</b><span>${DIST[di].name} · ${plain(tm).a} · ${L('пик','шың')} ${Math.round(tm.pct_of_threshold*100)}% ${L('от допустимой','рұқсат етілгеннен')} · ${L('своя модель ИИ','жеке ЖИ моделі')}</span>`
+      : `<b>${tpName(t)}</b><span>${di>=0?DIST[di].name+' · '+plain(moment(DIST[di])).a:L('вне выделенных районов','белгіленген аудандардан тыс')}</span>`,e.originalEvent);
   });
   map.on('mouseleave','tp',()=>{ map.getCanvas().style.cursor=''; $('tip').hidden=true; });
 }
@@ -922,7 +928,8 @@ function renderPanel(){
   const message=L(m.text_ru,m.text_kz);
   const techOpen=$('detail').querySelector('details.tech')?.open ?? true;
   const open=$('detail').querySelector('details.tg')?.open;
-  const pl=plain(m), nTP=TP.filter(t=>districtOf([t.lon,t.lat])===sel).length;
+  const pl=plain(m), myTP=TP.filter(t=>(t.scenarios?t.district:districtOf([t.lon,t.lat]))===sel), nTP=myTP.length;
+  const tpList=myTP.filter(t=>t.scenarios).map(t=>{const q=tpMoment(t);return `<div class="tp-line" style="margin-top:4px"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${MD.legend[q.status]}"></i><span><b>${t.name}</b> · ${plain(q).a} · ${Math.round(q.pct_of_threshold*100)}%</span></div>`;}).join('');
   const metric=(title,value,unit='')=>`<div><div class="k">${title}</div><div class="v">${value}<small>${unit}</small></div></div>`;
   $('panel').style.setProperty('--c',color(m));
   $('panel').setAttribute('aria-label',d.name);
@@ -935,7 +942,7 @@ function renderPanel(){
       <div class="a">${pl.a}</div><p>${pl.p}</p>
       <ul class="tips">${tipsFor(m).map(t=>`<li>${t}</li>`).join('')}</ul>
       <div class="tp-line"><span class="legend"><b class="tp">${IC.bolt}</b></span><span>${L('Подстанций в районе','Аудандағы қосалқы станциялар')}: <b>${nTP}</b>
-        <span class="k"> · ${tpSource==='osm'?'OpenStreetMap':L('расположение условное','орналасуы шартты')}</span></span></div>
+        <span class="k"> · ${tpSource==='model'?L('у каждой свой прогноз ИИ','әрқайсысының өз ЖИ болжамы'):tpSource==='osm'?'OpenStreetMap':L('расположение условное','орналасуы шартты')}</span></span></div>${tpList}
     </div>
     <details class="tech" ${techOpen?'open':''}><summary>${L('Для энергетиков: подробный прогноз','Энергетиктерге: толық болжам')}</summary>
     <div class="sub">${d.feeder.replace(d.name+' — ','')}</div>
@@ -1013,7 +1020,7 @@ $('sugg').onmousedown=e=>{
 // ---------- обучение: маленькие окошки с инструкциями ----------
 function tourSteps(){ return [
   {el:'#labels .point:not([hidden]) .tag',t:L('Районы Атырау','Атырау аудандары'),
-   p:L('Цвет района показывает, будет ли свет: зелёный — всё хорошо, жёлтый — возможны перебои, красный — высокий риск отключения.','Аудан түсі жарық болатынын көрсетеді: жасыл — бәрі жақсы, сары — үзілістер мүмкін, қызыл — сөну қаупі жоғары.')},
+   p:L('Цвет района — прогноз ИИ: зелёный — нагрузка в норме, жёлтый — близка к допустимой, красный — вероятна перегрузка сети. Значки молнии — трансформаторные подстанции, у каждой свой прогноз.','Аудан түсі — ЖИ болжамы: жасыл — жүктеме қалыпты, сары — рұқсат етілгенге жақын, қызыл — желінің шамадан тыс жүктелуі ықтимал. Найзағай белгілері — трансформаторлық қосалқы станциялар, әрқайсысының өз болжамы бар.')},
   {el:'#q',t:L('Найдите свой район','Ауданыңызды табыңыз'),
    p:L('Начните вводить название, например «Нурсая», и откройте прогноз со советами.','Атауын жаза бастаңыз, мысалы «Нұрсая», және кеңестері бар болжамды ашыңыз.')},
   {el:'#times',t:L('Сейчас, через 6 часов или завтра','Қазір, 6 сағаттан кейін немесе ертең'),
@@ -1073,7 +1080,7 @@ function buildControls(){
   $('scenarioLabel').textContent=L('Что если?','Егер…');
   $('times').innerHTML=TIMES.map(t=>`<button data-t="${t}" title="${L(MD.times[t],T_KZ[t])}">${t==='now'?IC.clock:''}${t==='plus6'?L('+6 ч','+6 сағ'):L(MD.times[t],T_KZ[t])}</button>`).join('');
   $('scen').innerHTML=SCEN.map(s=>`<button data-s="${s}" aria-label="${L(MD.scenarios[s],S_KZ[s])}" title="${L(MD.scenarios[s],S_KZ[s])}">${IC[S_IC[s]]||''}${scenarioName(s)}</button>`).join('');
-  const PLAIN={ok:L('свет стабилен','жарық тұрақты'),warn:L('возможны перебои','үзілістер мүмкін'),bad:L('риск отключения','сөну қаупі')};
+  const PLAIN={ok:L('свет стабилен','жарық тұрақты'),warn:L('нагрузка высокая','жүктеме жоғары'),bad:L('риск перегрузки','жүктеме қаупі')};
   $('legend').innerHTML=Object.keys(LV).map(k=>`<span title="${LAB[lang][LV[k]]}"><i style="--c:${MD.legend[k]}"></i>${PLAIN[LV[k]]}</span>`).join('')
     +`<span title="${tpSource==='osm'?'OpenStreetMap':L('расположение условное','орналасуы шартты')}"><b class="tp">${IC.bolt}</b>${L('подстанция','қосалқы ст.')}</span>`;
   $('q').placeholder=L('Найдите свой район','Ауданыңызды табыңыз');
@@ -1092,8 +1099,8 @@ function buildControls(){
   $('aboutTitle').textContent=L('Данные и модель','Деректер және модель');
   $('aboutBody').innerHTML=`
     <h3>${L('Как читать карту','Картаны оқу')}</h3>
-    <p>${L('Цвет района — прогноз модели: зелёный — свет стабилен, жёлтый — возможны перебои, красный — высокий риск отключения. «Риск» — вероятность превышения допустимой нагрузки. Границы районов примерные.','Аудан түсі — модель болжамы: жасыл — жарық тұрақты, сары — үзілістер мүмкін, қызыл — сөну қаупі жоғары. «Қауіп» — рұқсат етілген жүктемеден асу ықтималдығы. Аудан шекаралары шамамен.')}</p>
-    <p>${L('Значок молнии — трансформаторная подстанция','Найзағай белгісі — трансформаторлық қосалқы станция')} · ${tpSource==='osm'?L('по данным OpenStreetMap','OpenStreetMap деректері бойынша'):L('расположение условное (нет доступа к OpenStreetMap)','орналасуы шартты (OpenStreetMap қолжетімсіз)')}. ${L('Рамка значка окрашена в цвет района: отдельной нагрузки по каждой подстанции в данных нет.','Белгі жақтауы аудан түсіне боялған: әр қосалқы станцияның жеке жүктемесі деректерде жоқ.')}</p>
+    <p>${L('Цвет района — прогноз модели: зелёный — нагрузка в норме, жёлтый — близка к допустимой, красный — вероятна перегрузка. Это не прогноз отключений. «Риск» — вероятность превышения допустимой нагрузки. Границы районов примерные.','Аудан түсі — модель болжамы: жасыл — жүктеме қалыпты, сары — рұқсат етілгенге жақын, қызыл — шамадан тыс жүктеме ықтимал. Бұл өшу болжамы емес. «Қауіп» — рұқсат етілген жүктемеден асу ықтималдығы. Аудан шекаралары шамамен.')}</p>
+    <p>${L('Значок молнии — трансформаторная подстанция','Найзағай белгісі — трансформаторлық қосалқы станция')} · ${tpSource==='model'?L('12 ТП, у каждой своя модель ИИ; цвет рамки — её собственный прогноз. Нагрузка ТП синтетическая, расположение условное.','12 ҚС, әрқайсысының жеке ЖИ моделі бар; жақтау түсі — оның өз болжамы. Жүктеме синтетикалық, орналасуы шартты.'):tpSource==='osm'?L('по данным OpenStreetMap; рамка в цвет района','OpenStreetMap деректері бойынша; жақтау аудан түсінде'):L('расположение условное; рамка в цвет района','орналасуы шартты; жақтау аудан түсінде')}</p>
     <p>${L('Статусы, пики, интервалы и рекомендации взяты из прогноза модели «Жарық Сақшы».','Күй, шыңдар, аралықтар және ұсыныстар «Жарық Сақшы» моделінің болжамынан алынған.')}</p>
     <p>${L('Погода','Ауа райы')} · ${MD.weather_source==='open-meteo'?'Open-Meteo':L('синтетические данные','синтетикалық деректер')}</p>
     <p>${L('Обновлено','Жаңартылған уақыты')} · ${MD.generated_at.replace('T',' ')}</p>
@@ -1167,7 +1174,7 @@ buildControls();
 refresh();
 frameView();
 boot();
-loadTP();
+if(tpSource!=='model') loadTP(); else { buildControls(); refresh(); }   // на демо — только наши 12 ТП с прогнозом модели
 let toured=false;
 try{toured=localStorage.getItem('zhs_tour')==='1'}catch{}
 if(!toured) setTimeout(()=>{ if(tourI<0 && sel===null) tour(0); },1300);
