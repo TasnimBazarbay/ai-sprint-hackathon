@@ -35,6 +35,11 @@ svg.icon {width:18px;height:18px;flex-shrink:0}
 #wash {transition:background-color 1.5s}
 #fallback {background:radial-gradient(ellipse at 47% 40%,#183749,#091722 75%)}
 #offline {width:100%;height:100%;overflow:visible}
+#offline .zone {cursor:pointer}
+#offline .zone .area {fill:var(--c);fill-opacity:.2;stroke:var(--c);stroke-width:2;stroke-linejoin:round;transition:fill-opacity .25s,stroke .25s}
+#offline .zone .glow {fill:none;stroke:var(--c);stroke-width:12;opacity:.35;filter:blur(6px)}
+#offline .zone.hover .area {fill-opacity:.38;stroke:#fff}
+#offline .zone.sel .area {stroke-width:3.2}
 #labels {z-index:2}
 .point {position:absolute;top:0;left:0;width:0;height:0;--c:var(--mint)}
 .tag {position:absolute;display:grid;gap:3px;min-width:140px;text-align:left;
@@ -233,6 +238,54 @@ dialog::backdrop {background:#02111dc2}
   .panel {top:6px}
   .panel-open #labels {display:none}
 }
+/* Поиск района (как в 2ГИС) */
+.search {position:relative;flex:1;max-width:340px;margin:0 12px;pointer-events:auto}
+.search input {width:100%;height:42px;border-radius:13px;border:1px solid var(--line);background:rgba(10,22,33,.92);
+  color:var(--ink);font:inherit;font-size:14px;padding:0 14px 0 40px;outline:none;backdrop-filter:blur(18px);box-shadow:0 8px 32px #0004}
+.search input:focus {border-color:var(--mint)}
+.search input::placeholder {color:#9fb2c1}
+.search > svg {position:absolute;left:13px;top:12px;width:18px;height:18px;color:#9fb2c1}
+.sugg {position:absolute;left:0;right:0;top:48px;padding:6px;display:grid;gap:2px;z-index:9}
+.sugg button {display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;text-align:left;font-size:14px}
+.sugg button i {width:10px;height:10px;border-radius:3px;flex:none}
+.sugg button small {margin-left:auto;color:var(--muted);font-size:12px}
+/* Подсказка-название при наведении */
+#tip {position:fixed;z-index:20;pointer-events:none;padding:7px 11px;border-radius:10px;background:#081521f2;border:1px solid #d8e7f340;
+  font-size:13px;line-height:1.35;box-shadow:0 6px 18px #0007;transform:translate(14px,14px);white-space:nowrap}
+#tip b {display:block;font-size:14px}
+#tip span {color:var(--muted);font-size:12px}
+/* Карточка для жителя */
+.resident {margin:12px 0 4px;padding:14px 15px;border-radius:14px;background:color-mix(in srgb,var(--c) 14%,#0d1d2b);border:1px solid color-mix(in srgb,var(--c) 45%,transparent)}
+.resident .q {font-size:12px;color:var(--muted)}
+.resident .a {font-size:21px;font-weight:650;margin:3px 0 4px;color:color-mix(in srgb,var(--c) 70%,white)}
+.resident p {margin:0;font-size:13.5px;color:#dbe6ee}
+.tips {margin:10px 0 0;padding:0;list-style:none;display:grid;gap:6px}
+.tips li {font-size:13px;color:#d5e2ed;padding-left:18px;position:relative}
+.tips li::before {content:"";position:absolute;left:2px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--c)}
+.tp-line {display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:#cfdde8}
+.tp-line svg {width:20px;height:20px;flex:none}
+details.tech {border-top:1px solid var(--line)}
+details.tech > summary {font-size:14px;font-weight:600}
+.legend .tp {display:inline-grid;place-items:center;width:15px;height:15px;border-radius:4px;background:#0b1a27;border:1.5px solid #cfe3ef;color:#ffd45c}
+.legend .tp svg {width:10px;height:10px}
+/* Обучение: окошки с инструкциями */
+#spot {position:fixed;z-index:30;border-radius:14px;pointer-events:none;box-shadow:0 0 0 9999px #020b14b8,0 0 0 2px var(--mint);
+  transition:all .45s var(--ease)}
+#coach {position:fixed;z-index:31;width:min(330px,calc(100vw - 24px));padding:16px 17px 14px;background:#0f2131fa;border-radius:15px;
+  transition:top .45s var(--ease),left .45s var(--ease)}
+#coach .step {font-size:11.5px;color:var(--mint);font-weight:650;letter-spacing:.03em}
+#coach h3 {margin:5px 0 4px;font-size:17px}
+#coach p {margin:0;font-size:13.5px;color:#d3e0ea;line-height:1.5}
+#coach .nav {display:flex;align-items:center;gap:8px;margin-top:14px}
+#coach .dots {display:flex;gap:5px;margin-right:auto}
+#coach .dots i {width:6px;height:6px;border-radius:50%;background:#ffffff30}
+#coach .dots i.on {background:var(--mint)}
+#coach .nav button {min-height:34px;padding:0 13px;border-radius:9px;font-size:13px;font-weight:600}
+#coach .nav .go {background:var(--mint);color:#042824}
+#coach .nav .skip {color:var(--muted)}
+#tourBtn span {display:inline}
+@media(max-width:760px){.search {display:none}}
+@container (max-width:790px){#tourBtn span {display:none}}
 @media(prefers-reduced-motion:reduce) {*,*::before,*::after {transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -251,7 +304,9 @@ dialog::backdrop {background:#02111dc2}
       <div class="place"><h1>Атырау</h1><div id="hudCity" aria-live="polite"></div></div>
       <div class="weather"><span id="weatherIcon"></span><span id="hudTemp"></span><span id="hudCond"></span></div>
     </div>
+    <div class="search" id="search"><input id="q" type="search" autocomplete="off"><div class="sugg glass" id="sugg" hidden></div></div>
     <nav class="glass">
+      <button id="tourBtn"></button>
       <button id="aboutBtn" aria-haspopup="dialog"></button>
       <div class="lang" id="langTop"><button data-l="ru" class="on" aria-pressed="true">РУС</button><button data-l="kz" aria-pressed="false">ҚАЗ</button></div>
     </nav>
@@ -289,6 +344,9 @@ dialog::backdrop {background:#02111dc2}
   <div class="panel-head"><button class="back" id="backBtn"></button></div>
   <div class="panel-body" id="detail"></div>
 </aside>
+<div id="tip" hidden></div>
+<div id="spot" hidden></div>
+<div id="coach" class="glass" hidden role="dialog" aria-live="polite"></div>
 <dialog class="glass" id="about" aria-labelledby="aboutTitle">
   <div class="section-head"><h2 id="aboutTitle"></h2><button class="compact-button" id="close"></button></div>
   <div id="aboutBody"></div>
@@ -347,7 +405,8 @@ function momentHour(){ // час, который показывает выбра
 function momentLabel(){
   const base = new Date(GEN.getTime() + (tSel==='plus6'?6:tSel==='tomorrow'?24:0)*3600e3);
   const h = momentHour();
-  const day = base.toLocaleDateString(L('ru-RU','kk-KZ'),{day:'numeric',month:'short',timeZone:'UTC'});
+  const KZM=['қаң','ақп','нау','сәу','мам','мау','шіл','там','қыр','қаз','қар','жел'];
+  const day = lang==='kz' ? `${base.getUTCDate()} ${KZM[base.getUTCMonth()]}` : base.toLocaleDateString('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'});
   return `${day} · ${pad(h)}:00`;
 }
 
@@ -383,7 +442,7 @@ function camera(){
   const bearing=near?-28:compact?24:11;
   const spanY=Math.max(115,bottom-top);
   const density=Math.max(14,Math.min(compact?w/13:(w-340)/8.8,(spanY-(compact?85:127))/(compact?7.5:6.5)));
-  const zoom=near?15.65:Math.log2(density*40075*Math.cos(center[1]*Math.PI/180)/512);
+  const zoom=near?14.35:Math.log2(density*40075*Math.cos(center[1]*Math.PI/180)/512);
   const targetY=cy+(near?52:compact?8:1);
   return {
     center:near?coord(DIST[sel]):center,zoom,pitch,bearing,
@@ -405,77 +464,157 @@ function frameView(animate=false){
   placeLabels();
 }
 
-// Высота столбца кодирует только долю порога из JSON. Масштаб в метрах
-// компенсирует приближение камеры, чтобы столбцы оставались в кадре.
-function glyphScale(){
-  if(sel!==null) return size.compact?{height:128,width:36}:{height:157,width:45};
-  return size.compact?{height:72,width:21}:{height:125,width:32};
-}
-function columns(zoom){
-  const {width,height}=glyphScale();
-  const features=[];
-  DIST.forEach((d,i)=>{
-    const m=moment(d);
-    const metersPerPixel=40075016.69*Math.cos(d.lat*Math.PI/180)/(512*2**zoom);
-    const half=width*metersPerPixel/2;
-    const dx=half/(111320*Math.cos(d.lat*Math.PI/180)), dy=half/110574;
-    // Небольшой поворот оставляет видимыми две грани при обзоре города.
-    const angle=sel===null ? .35 : 0, cs=Math.cos(angle), sn=Math.sin(angle);
-    const corners=[[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]].map(([u,v])=>
-      [d.lon+dx*(u*cs-v*sn),d.lat+dy*(v*cs+u*sn)]);
-    const properties={i,c:color(m),h:height*m.pct_of_threshold*metersPerPixel,glow:'halo-'+LV[m.status]};
-    features.push({type:'Feature',properties,geometry:{type:'Polygon',coordinates:[corners]}},
-      {type:'Feature',properties,geometry:{type:'Point',coordinates:coord(d)}});
-  });
-  return {type:'FeatureCollection',features};
-}
-function updateColumns(force=false){
-  if(!ready) return;
-  const z=map.getZoom();
-  if(force || drawnZoom==null || Math.abs(z-drawnZoom)>.12){
-    drawnZoom=z;
-    map.getSource('load').setData(columns(z));
+// Районы: полупрозрачная заливка и светящаяся граница вместо столбцов.
+// Границы ПРИМЕРНЫЕ: многоугольник вокруг точки района из JSON (точных границ в открытых данных нет).
+function districtShape(d){
+  const seed=[...d.id].reduce((a,c)=>a+c.charCodeAt(0),0), n=11, out=[];
+  const kx=111.32*Math.cos(d.lat*Math.PI/180), ky=110.57;
+  for(let k=0;k<n;k++){
+    const a=2*Math.PI*k/n+(seed%7)*.2;
+    const r=1.3*(1+.16*Math.sin(seed+k*1.9)+.08*Math.cos(seed*.37+k*3.1));
+    out.push([d.lon+r*1.12*Math.cos(a)/kx, d.lat+r*.92*Math.sin(a)/ky]);
   }
+  out.push(out[0]);
+  return out;
+}
+const SHAPES=DIST.map(districtShape);
+function inside(pt,poly){
+  let c=false;
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const [xi,yi]=poly[i],[xj,yj]=poly[j];
+    if(((yi>pt[1])!==(yj>pt[1])) && pt[0]<(xj-xi)*(pt[1]-yi)/(yj-yi)+xi) c=!c;
+  }
+  return c;
+}
+const districtOf = pt => SHAPES.findIndex(sh=>inside(pt,sh));
+function districtData(){
+  return {type:'FeatureCollection',features:DIST.map((d,i)=>({type:'Feature',id:i,
+    properties:{i,c:color(moment(d)),sel:sel===i?1:0,dim:sel!==null&&sel!==i?1:0},
+    geometry:{type:'Polygon',coordinates:[SHAPES[i]]}}))};
+}
+function updateColumns(){
+  if(!ready) return;
+  map.getSource('dist')?.setData(districtData());
+  updateTP();
 }
 
-// Диффузное пятно света, спроецированное на поверхность карты.
-function lightTexture(c){
-  const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=256;
-  const ctx=canvas.getContext('2d');
-  const g=ctx.createRadialGradient(128,128,0,128,128,128);
-  [[0,'fa'],[.18,'c4'],[.42,'6e'],[.72,'20'],[1,'00']].forEach(([p,a])=>g.addColorStop(p,c+a));
-  ctx.fillStyle=g;
-  ctx.fillRect(0,0,256,256);
-  return ctx.getImageData(0,0,256,256);
+// Простые слова для жителя вместо технических терминов.
+function plain(m){
+  const l=LV[m.status], h=m.peak_time.slice(6,11);
+  if(l==='bad') return {a:L('Высокий риск отключения','Жарықтың сөну қаупі жоғары'),
+    p:L(`Сеть района может не выдержать нагрузку около ${h}.`,`Аудан желісі ${h} шамасында жүктемеге төтеп бермеуі мүмкін.`)};
+  if(l==='warn') return {a:L('Возможны перебои','Үзілістер болуы мүмкін'),
+    p:L(`Нагрузка близка к пределу около ${h}.`,`${h} шамасында жүктеме шекке жақын.`)};
+  return {a:L('Свет стабилен','Жарық тұрақты'), p:L('Перебоев не ожидается.','Үзіліс күтілмейді.')};
 }
-function addColumns(){
-  Object.entries(COL).forEach(([key,c])=>map.addImage('halo-'+key,lightTexture(c)));
-  map.addSource('load',{type:'geojson',data:columns(map.getZoom()),tolerance:0});
-  map.addLayer({id:'halo',type:'symbol',source:'load',filter:['==','$type','Point'],layout:{
-    'icon-image':['get','glow'],'icon-allow-overlap':true,'icon-ignore-placement':true,
-    'icon-pitch-alignment':'map','icon-rotation-alignment':'map','icon-size':.92
-  }});
-  const base={type:'fill-extrusion',source:'load',filter:['==','$type','Polygon']};
-  map.addLayer({...base,id:'columns',paint:{
-    'fill-extrusion-color':['get','c'],'fill-extrusion-height':['get','h'],
-    'fill-extrusion-opacity':.96,'fill-extrusion-vertical-gradient':true
-  }});
-  map.addLayer({...base,id:'caps',paint:{
-    'fill-extrusion-color':'#ffffff','fill-extrusion-height':['*',1.012,['get','h']],
-    'fill-extrusion-base':['get','h'],'fill-extrusion-opacity':.55
-  }});
-  for(const layer of ['halo','columns','caps']){
-    map.on('mouseenter',layer,()=>map.getCanvas().style.cursor='pointer');
-    map.on('mouseleave',layer,()=>map.getCanvas().style.cursor='');
+function tipsFor(m){
+  const l=LV[m.status], h=m.peak_time.slice(6,11);
+  if(l==='ok') return [L('Ничего делать не нужно','Ештеңе істеудің қажеті жоқ')];
+  return [L(`Около ${h} не включайте одновременно мощные приборы: обогреватель, чайник, стиральную машину`,
+            `${h} шамасында қуатты құрылғыларды бір уақытта қоспаңыз: жылытқыш, шәйнек, кір жуғыш машина`),
+          L('Зарядите телефон и пауэрбанк заранее','Телефон мен пауэрбанкті алдын ала зарядтаңыз'),
+          L('Если свет пропал, сообщите в «109»','Жарық сөнсе, «109»-ға хабарлаңыз')];
+}
+
+// Подсветка района и всплывающее название.
+let hoverI=null;
+function showTip(html,ev){ $('tip').innerHTML=html; $('tip').hidden=false; moveTip(ev); }
+function moveTip(ev){ if(!ev) return; $('tip').style.left=ev.clientX+'px'; $('tip').style.top=ev.clientY+'px'; }
+function setHover(i,ev){
+  if(hoverI===i){ moveTip(ev); return; }
+  if(map&&ready){
+    if(hoverI!==null) map.setFeatureState({source:'dist',id:hoverI},{hover:false});
+    if(i!==null) map.setFeatureState({source:'dist',id:i},{hover:true});
   }
-  map.on('click',e=>{
-    const hit=map.queryRenderedFeatures(e.point,{layers:['columns','caps']})[0];
-    if(hit) select(+hit.properties.i);
-    else {
-      const i=DIST.findIndex(d=>map.project(coord(d)).dist(e.point)<30);
-      if(i>=0) select(i);
+  hoverI=i;
+  document.querySelectorAll('#offline .zone').forEach(z=>z.classList.toggle('hover',+z.dataset.i===i));
+  if(i===null){ $('tip').hidden=true; return; }
+  const d=DIST[i];
+  showTip(`<b>${d.name}</b><span>${plain(moment(d)).a} · ${L('нажмите, чтобы открыть','ашу үшін басыңыз')}</span>`,ev);
+}
+
+// ---------- трансформаторные подстанции ----------
+// С интернетом — реальные объекты OpenStreetMap (power=substation/transformer).
+// Без него — условные точки внутри районов, это честно подписано на карте.
+let TP=[], tpSource='approx';
+function fallbackTP(){
+  const out=[];
+  DIST.forEach((d,i)=>{
+    const kx=111.32*Math.cos(d.lat*Math.PI/180);
+    for(let k=0;k<5;k++){
+      const a=k*2.4+i, r=.3+.17*k;
+      out.push({lon:d.lon+r*Math.cos(a)/kx, lat:d.lat+r*Math.sin(a)/110.57, name:`ТП-${i+1}${k+1}`, kind:'transformer'});
     }
+  });
+  return out;
+}
+TP=fallbackTP();
+function tpLevel(t){ const di=districtOf([t.lon,t.lat]); return [di, di>=0 ? LV[moment(DIST[di]).status] : 'none']; }
+function tpName(t){
+  const kind=t.kind==='substation'?L('Подстанция','Қосалқы станция'):L('Трансформаторная подстанция','Трансформаторлық қосалқы станция');
+  return t.name ? `${kind} ${t.name}` : kind;
+}
+function tpData(){
+  return {type:'FeatureCollection',features:TP.map((t,k)=>{
+    const [di,lv]=tpLevel(t);
+    return {type:'Feature',properties:{k,d:di,img:'tp-'+lv,dim:sel!==null&&di!==sel?1:0},geometry:{type:'Point',coordinates:[t.lon,t.lat]}};
+  })};
+}
+function tpIcon(ring){
+  const c=document.createElement('canvas'); c.width=c.height=48;
+  const x=c.getContext('2d');
+  x.fillStyle='#0b1a27'; x.strokeStyle=ring; x.lineWidth=4;
+  x.beginPath(); if(x.roundRect) x.roundRect(4,4,40,40,10); else x.rect(4,4,40,40); x.fill(); x.stroke();
+  x.fillStyle='#ffd45c'; x.beginPath();
+  [[27,9],[14,27],[23,27],[20,39],[34,20],[25,20]].forEach(([a,b],n)=>n?x.lineTo(a,b):x.moveTo(a,b));
+  x.closePath(); x.fill();
+  return x.getImageData(0,0,48,48);
+}
+function addTP(){
+  ['ok','warn','bad'].forEach(k=>map.addImage('tp-'+k,tpIcon(COL[k])));
+  map.addImage('tp-none',tpIcon('#9fb2c1'));
+  map.addSource('tp',{type:'geojson',data:tpData()});
+  map.addLayer({id:'tp',type:'symbol',source:'tp',minzoom:10.5,layout:{'icon-image':['get','img'],'icon-allow-overlap':true,'icon-ignore-placement':true,
+    'icon-size':['interpolate',['linear'],['zoom'],10.5,.3,14,.5,17,.75]},paint:{'icon-opacity':['case',['==',['get','dim'],1],.35,1]}});
+  map.on('mousemove','tp',e=>{
+    const f=e.features[0]; if(!f) return;
+    map.getCanvas().style.cursor='pointer';
+    const t=TP[f.properties.k], di=f.properties.d;
+    showTip(`<b>${tpName(t)}</b><span>${di>=0?DIST[di].name+' · '+plain(moment(DIST[di])).a:L('вне выделенных районов','белгіленген аудандардан тыс')}</span>`,e.originalEvent);
+  });
+  map.on('mouseleave','tp',()=>{ map.getCanvas().style.cursor=''; $('tip').hidden=true; });
+}
+function updateTP(){ if(map&&ready) map.getSource('tp')?.setData(tpData()); }
+async function loadTP(){
+  try{
+    const ctl=new AbortController(); setTimeout(()=>ctl.abort(),12000);
+    const bb='(47.0,51.75,47.22,52.06)';
+    const q=`[out:json][timeout:20];(node["power"~"^(substation|transformer)$"]${bb};way["power"~"^(substation|transformer)$"]${bb};);out center 600;`;
+    const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),signal:ctl.signal});
+    const j=await r.json();
+    const got=j.elements.map(e=>({lon:e.lon??e.center?.lon,lat:e.lat??e.center?.lat,name:e.tags?.name||e.tags?.ref||'',kind:e.tags?.power})).filter(t=>t.lon&&t.lat);
+    if(got.length>=3){ TP=got; tpSource='osm'; }
+  }catch(err){ console.warn('[Карта] подстанции OpenStreetMap недоступны, показаны условные',err); }
+  buildControls(); refresh();
+}
+
+function addColumns(){   // слои районов и подстанций (имя оставлено для вызова ниже)
+  map.addSource('dist',{type:'geojson',data:districtData()});
+  const c=['get','c'], hov=['boolean',['feature-state','hover'],false];
+  map.addLayer({id:'dist-fill',type:'fill',source:'dist',paint:{'fill-color':c,
+    'fill-opacity':['case',hov,.36,['==',['get','sel'],1],.14,['==',['get','dim'],1],.05,.2],'fill-opacity-transition':{duration:250}}});
+  map.addLayer({id:'dist-glow',type:'line',source:'dist',layout:{'line-join':'round'},paint:{'line-color':c,
+    'line-width':['case',hov,16,11],'line-blur':9,'line-opacity':['case',['==',['get','dim'],1],.12,.55]}});
+  map.addLayer({id:'dist-line',type:'line',source:'dist',layout:{'line-join':'round'},paint:{'line-color':['case',hov,'#ffffff',c],
+    'line-width':['case',['==',['get','sel'],1],3.2,hov,2.6,1.8],'line-opacity':['case',['==',['get','dim'],1],.3,.95]}});
+  addTP();
+  map.on('mousemove','dist-fill',e=>{ const f=e.features[0]; if(f){ map.getCanvas().style.cursor='pointer'; setHover(f.id,e.originalEvent); } });
+  map.on('mouseleave','dist-fill',()=>{ map.getCanvas().style.cursor=''; setHover(null); });
+  map.on('click',e=>{
+    const tp=map.queryRenderedFeatures(e.point,{layers:['tp']})[0];
+    if(tp && tp.properties.d>=0) return select(+tp.properties.d);
+    const hit=map.queryRenderedFeatures(e.point,{layers:['dist-fill']})[0];
+    if(hit) select(+hit.properties.i);
   });
 }
 function buildings(){
@@ -489,14 +628,14 @@ function buildings(){
       filter:['all',shape.filter,['>=',height,lo],['<',height,hi]],
       paint:{'fill-color':'#06132a','fill-opacity':.42,'fill-translate-anchor':'map',
         'fill-translate':['interpolate',['exponential',2],['zoom'],13.5,['literal',[.5,1]],16,['literal',[distance*.75,distance]],19,['literal',[distance*6,distance*8]]] }
-    },'halo');
+    },'dist-fill');
   }
   map.addLayer({...shape,id:'buildings',type:'fill-extrusion',paint:{
     'fill-extrusion-color':['interpolate',['linear'],height,0,'#d2cebd',12,'#e7dfc9',36,'#f3eee0',85,'#c7dae8'],
     'fill-extrusion-height':height,'fill-extrusion-base':['to-number',['get','render_min_height'],0],
     'fill-extrusion-opacity':['interpolate',['linear'],['zoom'],13.5,0,15.5,.93],
     'fill-extrusion-vertical-gradient':true
-  }},'columns');
+  }},'dist-fill');
 }
 function terrain(){
   map.addSource('dem',{type:'raster-dem',tileSize:256,maxzoom:13,encoding:'terrarium',
@@ -580,8 +719,6 @@ function startMap(){
     map.jumpTo(activeView);
     addColumns();
     ready=true;
-    map.on('zoom',()=>updateColumns());
-    map.on('zoomend',()=>updateColumns());
     map.on('move',placeLabels);
     map.on('moveend',placeLabels);
     map.once('render',reveal);
@@ -643,36 +780,41 @@ function renderPlan(){
     'M0 180 L370 150 530 230 900 210 1200 0',
     'M240 -50 L405 280 355 350 780 620 960 810'].join(' ');
   planPoints=DIST.map(d=>xy(coord(d)));
-  const {width,height}=glyphScale();
-  const towers=DIST.map((d,i)=>{
-    if(sel!==null && i!==sel) return '';
-    if(i===sel) planPoints[i]=[cx,cy+45];
-    const [x,y]=planPoints[i];
-    const m=moment(d), a=width*.62,b=a*.42,t=height*m.pct_of_threshold*.79;
-    return `<g transform="translate(${x} ${y})" fill="${color(m)}" class="tower" data-i="${i}">
-      <ellipse fill="url(#light-${i})" rx="${a*5}" ry="${b*6}"/>
-      <path d="M0 0l${-a} ${-b}v${-t}l${a} ${-b}l${a} ${b}v${t}Z"/>
-      <path fill="#041928" opacity=".36" d="M0 0V${-t}l${a} ${-b}v${t}Z"/>
-      <path fill="white" opacity=".6" d="M0 ${-t}l${-a} ${-b}l${a} ${-b}l${a} ${b}Z"/>
-    </g>`;
+  const zones=DIST.map((d,i)=>{
+    const c=color(moment(d)), dim=sel!==null&&sel!==i;
+    const pts=SHAPES[i].map(xy).map(p=>p.map(v=>v.toFixed(1)).join(',')).join(' ');
+    return `<g class="zone${sel===i?' sel':''}" data-i="${i}" style="--c:${c}" opacity="${dim?.35:1}">
+      <polygon class="glow" points="${pts}"/><polygon class="area" points="${pts}"/></g>`;
+  }).join('');
+  const tps=TP.map(t=>{
+    const [x,y]=xy([t.lon,t.lat]);
+    if(x<-20||y<-20||x>w+20||y>h+20) return '';
+    const [di,lv]=tpLevel(t), c=lv==='none'?'#9fb2c1':COL[lv], dim=sel!==null&&di!==sel;
+    return `<g class="tpm" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" opacity="${dim?.35:1}">
+      <rect x="-7.5" y="-7.5" width="15" height="15" rx="4" fill="#0b1a27" stroke="${c}" stroke-width="2"/>
+      <path d="M1.4 -4.8 L-3.2 1.1 L-.4 1.1 L-1.3 5 L3.3 -1.1 L.6 -1.1 Z" fill="#ffd45c"/></g>`;
   }).join('');
   $('offline').innerHTML=`<defs>
     <pattern id="streets" width="125" height="90" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
       <path d="M0 90V0H125M0 44H125M36 0V90M82 0V44M105 44V90" fill="none" stroke="#83b1c4" stroke-width=".75" opacity=".16"/>
     </pattern>
-    ${DIST.map((d,i)=>`<radialGradient id="light-${i}"><stop stop-color="${color(moment(d))}" stop-opacity=".65"/><stop offset="1" stop-color="${color(moment(d))}" stop-opacity="0"/></radialGradient>`).join('')}
     </defs>
     <rect width="100%" height="100%" fill="url(#streets)"/>
     <g fill="none" stroke-linejoin="round">
       <path d="${curve}" stroke="#5aa6c2" stroke-width="23" opacity=".25"/>
       <path d="${curve}" stroke="#156581" stroke-width="19"/>
       <path d="${roads}" transform="scale(${w/1000} ${h/740})" stroke="#7eaac6" stroke-width="2" opacity=".23"/>
-    </g>${towers}`;
+    </g>${zones}${tps}`;
 }
 $('offline').onclick=e=>{
-  const tower=e.target.closest('.tower');
-  if(tower) select(+tower.dataset.i);
+  const zone=e.target.closest('.zone');
+  if(zone) select(+zone.dataset.i);
 };
+$('offline').onmousemove=e=>{
+  const zone=e.target.closest('.zone');
+  setHover(zone?+zone.dataset.i:null,e);
+};
+$('offline').onmouseleave=()=>setHover(null);
 
 // Подписи привязаны к проекции точки на земле, а не к фиксированным пикселям карты.
 const tags=DIST.map((d,i)=>{
@@ -694,15 +836,16 @@ function paintLabels(){
     button.title=info;
     button.setAttribute('aria-label',info);
     button.innerHTML=`<span class="name">${d.name}${icon('M9 5l7 7-7 7')}</span>
-      <span class="measure"><strong>${percent(m.pct_of_threshold)}</strong>
-        <small>${num(m.peak_mw)} МВт ·</small>${L('риск','қауіп')} ${percent(m.p_exceed)}</span>`;
+      <span class="measure"><strong style="font-size:14px">${plain(m).a}</strong>
+        <small>· ${L('риск','қауіп')} ${percent(m.p_exceed)}</small></span>`;
+    button.onmouseenter=e=>setHover(i,e); button.onmouseleave=()=>setHover(null);
   });
   placeLabels();
 }
 function placeLabels(){
   if(!size || !planPoints.length) return;
   const {w,top,bottom,cx,cy,compact}=size;
-  const {width,height}=glyphScale();
+  const width=compact?14:20, height=0;
   const occupied=[];
   const dims=tags.map(({button})=>[button.offsetWidth,button.offsetHeight]);
   DIST.forEach((d,i)=>{
@@ -777,15 +920,25 @@ function renderPanel(){
   const d=DIST[sel],sc=d.scenarios[sSel],m=moment(d);
   const status=LAB[lang][LV[m.status]];
   const message=L(m.text_ru,m.text_kz);
-  const open=$('detail').querySelector('details')?.open;
+  const techOpen=$('detail').querySelector('details.tech')?.open ?? true;
+  const open=$('detail').querySelector('details.tg')?.open;
+  const pl=plain(m), nTP=TP.filter(t=>districtOf([t.lon,t.lat])===sel).length;
   const metric=(title,value,unit='')=>`<div><div class="k">${title}</div><div class="v">${value}<small>${unit}</small></div></div>`;
   $('panel').style.setProperty('--c',color(m));
   $('panel').setAttribute('aria-label',d.name);
   $('backBtn').innerHTML=icon('M20 12H4m7-7-7 7 7 7')+L('Назад к городу','Қалаға оралу');
   $('detail').innerHTML=`
     <div class="section-head"><h2>${d.name}</h2><span class="state">${status}</span></div>
-    <div class="sub">${d.feeder.replace(d.name+' — ','')} · ${L(MD.times[tSel],T_KZ[tSel])}</div>
-    <div class="sub">${L(MD.scenarios[sSel],S_KZ[sSel])}</div>
+    <div class="sub">${L(MD.times[tSel],T_KZ[tSel])} · ${L(MD.scenarios[sSel],S_KZ[sSel])}</div>
+    <div class="resident">
+      <div class="q">${L('Будет ли свет?','Жарық болады ма?')}</div>
+      <div class="a">${pl.a}</div><p>${pl.p}</p>
+      <ul class="tips">${tipsFor(m).map(t=>`<li>${t}</li>`).join('')}</ul>
+      <div class="tp-line"><span class="legend"><b class="tp">${IC.bolt}</b></span><span>${L('Подстанций в районе','Аудандағы қосалқы станциялар')}: <b>${nTP}</b>
+        <span class="k"> · ${tpSource==='osm'?'OpenStreetMap':L('расположение условное','орналасуы шартты')}</span></span></div>
+    </div>
+    <details class="tech" ${techOpen?'open':''}><summary>${L('Для энергетиков: подробный прогноз','Энергетиктерге: толық болжам')}</summary>
+    <div class="sub">${d.feeder.replace(d.name+' — ','')}</div>
     <div class="risk"><b>${percent(m.p_exceed)}</b><span>${L('Вероятность превышения порога','Шектен асу ықтималдығы')}</span></div>
     <div class="grid">
       ${metric(L('Пик','Шың'),num(m.peak_mw),'МВт')}
@@ -801,8 +954,9 @@ function renderPanel(){
       <span>${L('Интервал прогноза','Болжам аралығы')}</span></div>
     <h3>${L('Вывод и рекомендация','Қорытынды және ұсыныс')}</h3>
     <p class="message">${message}</p>
-    <details ${open?'open':''}><summary>${L('Уведомление диспетчеру','Диспетчерге хабарлама')} · Telegram</summary>
-      <div class="tgmsg">${status.toUpperCase()} · ${d.name}\n${message}</div></details>`;
+    <details class="tg" ${open?'open':''}><summary>${L('Уведомление диспетчеру','Диспетчерге хабарлама')} · Telegram</summary>
+      <div class="tgmsg">${status.toUpperCase()} · ${d.name}\n${message}</div></details>
+    </details>`;
 }
 function hideHint(){
   $('hint').hidden=true;
@@ -834,6 +988,74 @@ document.addEventListener('keydown',e=>{
 });
 
 
+// ---------- поиск района (как в 2ГИС) ----------
+$('search').insertAdjacentHTML('afterbegin',icon('M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4'));
+function showSugg(){
+  const v=$('q').value.trim().toLowerCase();
+  const list=DIST.map((d,i)=>({d,i})).filter(({d})=>!v||d.name.toLowerCase().includes(v)||d.id.includes(v));
+  $('sugg').innerHTML=list.length ? list.map(({d,i})=>{ const m=moment(d);
+      return `<button data-i="${i}"><i style="background:${color(m)}"></i>${d.name}<small>${plain(m).a}</small></button>`; }).join('')
+    : `<div class="sub" style="padding:8px 10px">${L('Сейчас на карте','Қазір картада')}: ${DIST.map(d=>d.name).join(', ')}</div>`;
+  $('sugg').hidden=false;
+}
+$('q').onfocus=showSugg; $('q').oninput=showSugg;
+$('q').onblur=()=>setTimeout(()=>{$('sugg').hidden=true},150);
+$('q').onkeydown=e=>{
+  if(e.key==='Enter'){ e.preventDefault(); const b=$('sugg').querySelector('button[data-i]'); if(b) setTimeout(()=>pickDistrict(+b.dataset.i),0); }
+  if(e.key==='Escape'){ $('sugg').hidden=true; $('q').blur(); }
+};
+function pickDistrict(i){ $('sugg').hidden=true; $('q').value=DIST[i].name; $('q').blur(); select(i); }
+$('sugg').onmousedown=e=>{
+  const b=e.target.closest('button[data-i]'); if(!b) return;
+  e.preventDefault(); pickDistrict(+b.dataset.i);
+};
+
+// ---------- обучение: маленькие окошки с инструкциями ----------
+function tourSteps(){ return [
+  {el:'#labels .point:not([hidden]) .tag',t:L('Районы Атырау','Атырау аудандары'),
+   p:L('Цвет района показывает, будет ли свет: зелёный — всё хорошо, жёлтый — возможны перебои, красный — высокий риск отключения.','Аудан түсі жарық болатынын көрсетеді: жасыл — бәрі жақсы, сары — үзілістер мүмкін, қызыл — сөну қаупі жоғары.')},
+  {el:'#q',t:L('Найдите свой район','Ауданыңызды табыңыз'),
+   p:L('Начните вводить название, например «Нурсая», и откройте прогноз со советами.','Атауын жаза бастаңыз, мысалы «Нұрсая», және кеңестері бар болжамды ашыңыз.')},
+  {el:'#times',t:L('Сейчас, через 6 часов или завтра','Қазір, 6 сағаттан кейін немесе ертең'),
+   p:L('Переключайте время, чтобы узнать, что будет вечером или завтра.','Кешке немесе ертең не болатынын білу үшін уақытты ауыстырыңыз.')},
+  {el:'#scen',t:L('А что если?','Ал егер…?'),
+   p:L('Проверьте, что будет в сильный мороз, жару, час пик или при аварии на подстанции.','Қатты аяз, аптап, қарбалас сағат немесе қосалқы станциядағы апат кезінде не болатынын тексеріңіз.')},
+  {el:'#legend',t:L('Значки на карте','Картадағы белгілер'),
+   p:L('Жёлтая молния — трансформаторная подстанция. Рамка значка окрашена в цвет района.','Сары найзағай — трансформаторлық қосалқы станция. Белгі жақтауы аудан түсіне боялған.')},
+];}
+let tourI=-1;
+function tour(i){
+  const steps=tourSteps();
+  if(i<0||i>=steps.length){
+    tourI=-1; $('spot').hidden=true; $('coach').hidden=true;
+    try{localStorage.setItem('zhs_tour','1')}catch{}
+    return;
+  }
+  const el=document.querySelector(steps[i].el);
+  if(!el||!el.getClientRects().length||el.closest('[hidden]')) return tour(i+(i>=tourI?1:-1));
+  tourI=i;
+  const r=el.getBoundingClientRect(), pd=6;
+  Object.assign($('spot').style,{left:r.left-pd+'px',top:r.top-pd+'px',width:r.width+pd*2+'px',height:r.height+pd*2+'px'});
+  $('spot').hidden=false;
+  const st=steps[i];
+  $('coach').innerHTML=`<div class="step">${L('Шаг','Қадам')} ${i+1} ${L('из','/')} ${steps.length}</div><h3>${st.t}</h3><p>${st.p}</p>
+    <div class="nav"><div class="dots">${steps.map((_,k)=>`<i class="${k===i?'on':''}"></i>`).join('')}</div>
+    <button class="skip">${L('Пропустить','Өткізу')}</button>${i?`<button class="prev">${L('Назад','Артқа')}</button>`:''}
+    <button class="go">${i===steps.length-1?L('Понятно','Түсінікті'):L('Далее','Келесі')}</button></div>`;
+  $('coach').hidden=false;
+  const cw=$('coach').offsetWidth, ch=$('coach').offsetHeight;
+  let top=r.bottom+14; if(top+ch>innerHeight-10) top=r.top-ch-14; if(top<10) top=10;
+  $('coach').style.top=top+'px';
+  $('coach').style.left=clamp(r.left+r.width/2-cw/2,12,innerWidth-cw-12)+'px';
+  $('coach').querySelector('.go').onclick=()=>tour(i+1);
+  $('coach').querySelector('.skip').onclick=()=>tour(99);
+  const pv=$('coach').querySelector('.prev'); if(pv) pv.onclick=()=>tour(i-1);
+  $('coach').querySelector('.go').focus({preventScroll:true});
+}
+$('tourBtn').onclick=()=>{ if(sel!==null) backToCity(); setTimeout(()=>tour(0),sel!==null?700:0); };
+addEventListener('resize',()=>{ if(tourI>=0) requestAnimationFrame(()=>tour(tourI)); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape' && tourI>=0) tour(99); });
+
 // Подписи и сводка меняются вместе с языком, сценарием и временем.
 function scenarioName(s){
   const title=L(MD.scenarios[s],S_KZ[s]);
@@ -851,7 +1073,13 @@ function buildControls(){
   $('scenarioLabel').textContent=L('Что если?','Егер…');
   $('times').innerHTML=TIMES.map(t=>`<button data-t="${t}" title="${L(MD.times[t],T_KZ[t])}">${t==='now'?IC.clock:''}${t==='plus6'?L('+6 ч','+6 сағ'):L(MD.times[t],T_KZ[t])}</button>`).join('');
   $('scen').innerHTML=SCEN.map(s=>`<button data-s="${s}" aria-label="${L(MD.scenarios[s],S_KZ[s])}" title="${L(MD.scenarios[s],S_KZ[s])}">${IC[S_IC[s]]||''}${scenarioName(s)}</button>`).join('');
-  $('legend').innerHTML=Object.keys(LV).map(k=>`<span><i style="--c:${MD.legend[k]}"></i>${LAB[lang][LV[k]]}</span>`).join('');
+  const PLAIN={ok:L('свет стабилен','жарық тұрақты'),warn:L('возможны перебои','үзілістер мүмкін'),bad:L('риск отключения','сөну қаупі')};
+  $('legend').innerHTML=Object.keys(LV).map(k=>`<span title="${LAB[lang][LV[k]]}"><i style="--c:${MD.legend[k]}"></i>${PLAIN[LV[k]]}</span>`).join('')
+    +`<span title="${tpSource==='osm'?'OpenStreetMap':L('расположение условное','орналасуы шартты')}"><b class="tp">${IC.bolt}</b>${L('подстанция','қосалқы ст.')}</span>`;
+  $('q').placeholder=L('Найдите свой район','Ауданыңызды табыңыз');
+  $('q').setAttribute('aria-label',L('Поиск района','Ауданды іздеу'));
+  $('tourBtn').innerHTML=icon('M9.1 9a3 3 0 1 1 4.2 2.7c-.8.4-1.3 1.2-1.3 2.1v.7M12 18h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0')+`<span>${L('Как пользоваться','Қалай қолдану')}</span>`;
+  label('tourBtn',L('Как пользоваться','Қалай қолдану'));
   $('credit').textContent=L('Нагрузка синтетическая · Прогноз модели «Жарық Сақшы»','Жүктеме синтетикалық · «Жарық Сақшы» моделінің болжамы');
   $('hint').innerHTML=icon('M4 3l6 17 3-7 7-3-16-7ZM14 14l6 6')+L('Нажмите на район, чтобы увидеть прогноз','Болжамды көру үшін ауданды басыңыз');
   $('retry').textContent=L('Повторить','Қайталау');
@@ -864,7 +1092,8 @@ function buildControls(){
   $('aboutTitle').textContent=L('Данные и модель','Деректер және модель');
   $('aboutBody').innerHTML=`
     <h3>${L('Как читать карту','Картаны оқу')}</h3>
-    <p>${L('Высота столбца показывает долю порога нагрузки, цвет — статус района. Риск означает вероятность превышения порога.','Баған биіктігі жүктеме шегінің үлесін, түсі аудан күйін көрсетеді. Қауіп шектен асу ықтималдығын білдіреді.')}</p>
+    <p>${L('Цвет района — прогноз модели: зелёный — свет стабилен, жёлтый — возможны перебои, красный — высокий риск отключения. «Риск» — вероятность превышения допустимой нагрузки. Границы районов примерные.','Аудан түсі — модель болжамы: жасыл — жарық тұрақты, сары — үзілістер мүмкін, қызыл — сөну қаупі жоғары. «Қауіп» — рұқсат етілген жүктемеден асу ықтималдығы. Аудан шекаралары шамамен.')}</p>
+    <p>${L('Значок молнии — трансформаторная подстанция','Найзағай белгісі — трансформаторлық қосалқы станция')} · ${tpSource==='osm'?L('по данным OpenStreetMap','OpenStreetMap деректері бойынша'):L('расположение условное (нет доступа к OpenStreetMap)','орналасуы шартты (OpenStreetMap қолжетімсіз)')}. ${L('Рамка значка окрашена в цвет района: отдельной нагрузки по каждой подстанции в данных нет.','Белгі жақтауы аудан түсіне боялған: әр қосалқы станцияның жеке жүктемесі деректерде жоқ.')}</p>
     <p>${L('Статусы, пики, интервалы и рекомендации взяты из прогноза модели «Жарық Сақшы».','Күй, шыңдар, аралықтар және ұсыныстар «Жарық Сақшы» моделінің болжамынан алынған.')}</p>
     <p>${L('Погода','Ауа райы')} · ${MD.weather_source==='open-meteo'?'Open-Meteo':L('синтетические данные','синтетикалық деректер')}</p>
     <p>${L('Обновлено','Жаңартылған уақыты')} · ${MD.generated_at.replace('T',' ')}</p>
@@ -938,6 +1167,10 @@ buildControls();
 refresh();
 frameView();
 boot();
+loadTP();
+let toured=false;
+try{toured=localStorage.getItem('zhs_tour')==='1'}catch{}
+if(!toured) setTimeout(()=>{ if(tourI<0 && sel===null) tour(0); },1300);
 </script>
 </body>
 </html>
