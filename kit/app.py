@@ -10,6 +10,29 @@ import streamlit as st
 
 import energy
 
+# Секреты Streamlit Cloud -> переменные окружения
+try:
+    for k in ("TELEGRAM_TOKEN", "TELEGRAM_CHAT_ID", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+        if k in st.secrets and not os.getenv(k):
+            os.environ[k] = str(st.secrets[k])
+except Exception:
+    pass
+
+
+def send_telegram(text: str) -> str:
+    import json
+    import urllib.parse
+    import urllib.request
+    tok, chat = os.getenv("TELEGRAM_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
+    if not tok or not chat:
+        return "Telegram не настроен: задайте TELEGRAM_TOKEN и TELEGRAM_CHAT_ID."
+    try:
+        data = urllib.parse.urlencode({"chat_id": chat, "text": text}).encode()
+        with urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/sendMessage", data=data, timeout=10) as r:
+            return "Отправлено в Telegram ✅" if json.loads(r.read()).get("ok") else "Telegram вернул ошибку"
+    except Exception as e:
+        return f"Не удалось отправить: {e}"
+
 st.set_page_config(page_title="Жарық Сақшы — прогноз пиков", page_icon="⚡", layout="wide")
 
 TEST_START = np.datetime64("2026-06-01")
@@ -90,6 +113,8 @@ c4.metric("Макс. вероятность превышения", f"{fc.p_excee
 
 box = st.error if level == "тревога" else (st.warning if level == "внимание" else st.success)
 box(f"**Диспетчеру:** {txt_ru}\n\n**Диспетчерге:** {txt_kz}")
+if st.button("📨 Отправить предупреждение в Telegram дежурной смене"):
+    st.info(send_telegram(f"{color} {level.upper()}\n\n{txt_ru}\n\n{txt_kz}"))
 
 # ---------------- график
 hist = df_f.iloc[max(0, origin - 72): origin + 1]
