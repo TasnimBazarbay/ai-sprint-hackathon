@@ -6,3 +6,4 @@ pypdf
 python-docx
 anthropic
 openai
+scipy

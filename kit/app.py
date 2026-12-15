@@ -1,0 +1,174 @@
+"""Жарық Сақшы — AI-прогноз пиковой нагрузки на электросеть Атырау.
+Запуск: streamlit run app.py
+"""
+import os
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+import energy
+
+st.set_page_config(page_title="Жарық Сақшы — прогноз пиков", page_icon="⚡", layout="wide")
+
+TEST_START = np.datetime64("2026-06-01")
+
+
+@st.cache_data(show_spinner=False)
+def load_data(feeder: str, today: str) -> pd.DataFrame:
+    end = pd.Timestamp(today) + pd.Timedelta(hours=pd.Timestamp.now(tz="Asia/Aqtobe").hour + 1)
+    return energy.synthetic_load(feeder, end=end)
+
+
+@st.cache_resource(show_spinner=False)
+def get_model(feeder: str, today: str, threshold: float):
+    df = load_data(feeder, today)
+    ts = int(np.searchsorted(df.time.values, TEST_START))
+    return energy.PeakForecaster().fit(df, ts, threshold=threshold), ts
+
+
+@st.cache_data(show_spinner=False, ttl=1800)
+def weather():
+    return energy.fetch_weather_forecast(48)
+
+
+today = str(pd.Timestamp.now(tz="Asia/Aqtobe").date())
+
+# ---------------- боковая панель
+st.sidebar.title("⚡ Жарық Сақшы")
+st.sidebar.caption("Свет под защитой: предупреждаем энергетиков о перегрузке заранее")
+feeder = st.sidebar.selectbox("Участок сети", list(energy.FEEDERS))
+df_f = load_data(feeder, today)
+thr = st.sidebar.number_input("Порог нагрузки, МВт", value=energy.default_threshold(df_f), step=0.1,
+                              help="По умолчанию — 97-й перцентиль нагрузки за год (условная допустимая нагрузка фидера)")
+p_alert = st.sidebar.slider("Тревога, если вероятность превышения ≥", 0.1, 0.9, 0.5, 0.05)
+horizon = st.sidebar.slider("Горизонт прогноза, часов", 6, 24, 24)
+mode = st.sidebar.radio("Момент прогноза", ["Сейчас (реальная погода)", "День из истории"])
+temp_shift = st.sidebar.slider("Сценарий «что если»: изменить температуру, °C", -15, 15, 0,
+                               help="Например +8 °C — аномальная жара, −12 °C — резкое похолодание")
+st.sidebar.warning("Данные о нагрузке — **синтетические** (смоделированы по климату и структуре потребления Атырау). Погода «Сейчас» — реальная, Open-Meteo.")
+
+with st.spinner("Обучаю модель на истории участка…"):
+    model, test_start = get_model(feeder, today, round(thr, 2))
+
+# ---------------- момент прогноза
+if mode.startswith("Сейчас"):
+    origin = len(df_f) - 1
+    w = weather()
+    temp_future = w.temp.values if w is not None else None
+    weather_note = "реальный прогноз Open-Meteo" if w is not None else "нет интернета — синтетический прогноз погоды"
+else:
+    day = st.sidebar.date_input("Дата", value=pd.Timestamp("2026-07-20"),
+                                min_value=pd.Timestamp("2026-06-02"), max_value=pd.Timestamp(today) - pd.Timedelta(days=2))
+    hour = st.sidebar.slider("Час прогноза", 0, 23, 14)
+    origin = int(np.searchsorted(df_f.time.values, np.datetime64(pd.Timestamp(day) + pd.Timedelta(hours=hour))))
+    temp_future = None
+    weather_note = "погода из истории (синтетика)"
+
+if temp_shift:
+    base_t = temp_future if temp_future is not None else df_f.temp.values[origin + 1: origin + 1 + horizon]
+    if len(base_t) < horizon:
+        base_t = np.concatenate([base_t, energy.synthetic_temperature(pd.date_range(df_f.time.iloc[-1], periods=horizon - len(base_t) + 1, freq="h")[1:])])
+    temp_future = np.asarray(base_t, dtype=float) + temp_shift
+
+fc = model.predict(df_f, origin, horizon, thr, temp_future)
+level, txt_ru, txt_kz = energy.alert_text(feeder, fc, thr, p_alert)
+
+# ---------------- шапка
+st.title("Жарық Сақшы — AI-прогноз пиковой нагрузки")
+st.caption(f"Атырау · {feeder} · прогноз от {df_f.time.iloc[origin]:%d.%m.%Y %H:%M} на {horizon} ч · погода: {weather_note}"
+           + (f" · сценарий {temp_shift:+d} °C" if temp_shift else ""))
+
+color = {"норма": "🟢", "внимание": "🟠", "тревога": "🔴"}[level]
+peak = fc.loc[fc.forecast.idxmax()]
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Статус", f"{color} {level}")
+c2.metric("Пик прогноза", f"{peak.forecast:.2f} МВт", f"{peak.forecast / thr:.0%} от порога", delta_color="off")
+c3.metric("Время пика", f"{peak.time:%H:%M}")
+c4.metric("Макс. вероятность превышения", f"{fc.p_exceed.max():.0%}")
+
+box = st.error if level == "тревога" else (st.warning if level == "внимание" else st.success)
+box(f"**Диспетчеру:** {txt_ru}\n\n**Диспетчерге:** {txt_kz}")
+
+# ---------------- график
+hist = df_f.iloc[max(0, origin - 72): origin + 1]
+fact = df_f.iloc[origin + 1: origin + 1 + horizon] if origin + horizon < len(df_f) else None
+fig = go.Figure()
+fig.add_trace(go.Scatter(x=fc.time, y=fc.high, line=dict(width=0), showlegend=False, hoverinfo="skip"))
+fig.add_trace(go.Scatter(x=fc.time, y=fc.low, fill="tonexty", fillcolor="rgba(59,130,246,0.18)", line=dict(width=0), name="80% интервал"))
+fig.add_trace(go.Scatter(x=hist.time, y=hist.load_mw, name="Факт (история)", line=dict(color="#334155", width=2)))
+fig.add_trace(go.Scatter(x=fc.time, y=fc.forecast, name="Прогноз", line=dict(color="#2563eb", width=3)))
+if fact is not None and mode.startswith("День") and not temp_shift:
+    fig.add_trace(go.Scatter(x=fact.time, y=fact.load_mw, name="Что было на самом деле", line=dict(color="#16a34a", width=2, dash="dot")))
+risk = fc[fc.p_exceed >= p_alert]
+if not risk.empty:
+    fig.add_trace(go.Scatter(x=risk.time, y=risk.forecast, mode="markers", name="Риск превышения",
+                             marker=dict(color="#dc2626", size=10, symbol="triangle-up")))
+fig.add_hline(y=thr, line_dash="dash", line_color="#dc2626", annotation_text=f"Порог {thr:.2f} МВт")
+fig.add_vline(x=df_f.time.iloc[origin], line_dash="dot", line_color="#94a3b8")
+fig.update_layout(height=430, margin=dict(l=10, r=10, t=10, b=10), yaxis_title="МВт", legend=dict(orientation="h", y=-0.15))
+st.plotly_chart(fig, key="main_chart")
+
+tab1, tab2, tab3 = st.tabs(["🗺️ Ситуационный центр", "✅ Проверка на истории", "ℹ️ Как это работает"])
+
+# ---------------- ситуационный центр
+with tab1:
+    rows = []
+    for f in energy.FEEDERS:
+        d = load_data(f, today)
+        th = energy.default_threshold(d)
+        m, _ = get_model(f, today, round(th, 2))
+        o = len(d) - 1 if mode.startswith("Сейчас") else int(np.searchsorted(d.time.values, df_f.time.values[origin]))
+        r = m.predict(d, o, horizon, th, temp_future)
+        lv, _, _ = energy.alert_text(f, r, th, p_alert)
+        first = r[r.p_exceed >= p_alert]
+        rows.append({"Участок": f, "Статус": {"норма": "🟢 норма", "внимание": "🟠 внимание", "тревога": "🔴 тревога"}[lv],
+                     "Пик, МВт": round(r.forecast.max(), 2), "% порога": f"{r.forecast.max() / th:.0%}",
+                     "Вероятность": f"{r.p_exceed.max():.0%}", "Первый риск": first.time.iloc[0].strftime("%H:%M") if len(first) else "—"})
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    st.caption("Все участки на одном экране — для ситуационного центра акимата и диспетчерской «Атырау Жарык».")
+
+# ---------------- проверка
+with tab2:
+    lead = st.select_slider("Предупреждение за, часов", [1, 2, 3, 6, 12], value=3)
+    bt = energy.backtest(model, df_f, test_start, thr, lead=lead, p_alert=p_alert)
+    mdl, nv = bt["model"], bt["naive"]
+    a, b, c, d = st.columns(4)
+    a.metric("Пиков в тестовом периоде", mdl["пиков всего"])
+    b.metric("Обнаружено", mdl["обнаружено"], f"{mdl['доля обнаруженных']:.0%}", delta_color="off")
+    c.metric("Пропущено", mdl["пропущено"])
+    d.metric("Ложных тревог", mdl["ложных тревог"])
+    st.dataframe(pd.DataFrame({
+        "Метод": ["Жарық Сақшы (AI)", "Как вчера в этот час (сейчас вручную)"],
+        "Обнаружено пиков": [mdl["обнаружено"], nv["обнаружено"]],
+        "Пропущено": [mdl["пропущено"], nv["пропущено"]],
+        "Ложных тревог": [mdl["ложных тревог"], nv["ложных тревог"]],
+        "Средняя ошибка, МВт": [round(bt["mae"], 3), round(bt["mae_naive"], 3)],
+    }), hide_index=True)
+    fr = bt["frame"]
+    f2 = go.Figure()
+    f2.add_trace(go.Scatter(x=fr.time, y=fr.actual, name="Факт", line=dict(color="#334155", width=1)))
+    f2.add_trace(go.Scatter(x=fr.time, y=fr.forecast, name=f"Прогноз за {lead} ч", line=dict(color="#2563eb", width=1)))
+    f2.add_trace(go.Scatter(x=fr.time[fr.alert], y=fr.forecast[fr.alert], mode="markers", name="Тревога", marker=dict(color="#dc2626", size=4)))
+    f2.add_hline(y=thr, line_dash="dash", line_color="#dc2626")
+    f2.update_layout(height=320, margin=dict(l=10, r=10, t=10, b=10), yaxis_title="МВт", legend=dict(orientation="h", y=-0.2))
+    st.plotly_chart(f2, key="bt_chart")
+    st.caption(f"Тестовый период: {pd.Timestamp(TEST_START):%d.%m.%Y} — сегодня; модель эти данные не видела. "
+               "Пик = подряд идущие часы выше порога (разрывы до 2 ч объединяются). Обнаружен = тревога была за "
+               f"{lead} ч или раньше (допуск ±1 ч). **Данные синтетические.**")
+
+# ---------------- как работает
+with tab3:
+    st.markdown("""
+**Вход:** история почасовой нагрузки участка + прогноз погоды (реальный, Open-Meteo) + календарь.
+
+**Модель:** градиентный бустинг прогнозирует нагрузку на 1–24 ч вперёд относительно уровня последних 14 дней
+(так модель учитывает рост потребления из-за новых ЖК). Второй классификатор оценивает **вероятность** превышения порога,
+и тревога включается по вероятности, а не по одному числу.
+
+**Выход:** статус участка, время и размер пика, сообщение диспетчеру на русском и казахском, общий экран всех участков.
+
+**Внедрение:** данные АСКУЭ «Атырау Жарык» → прогноз каждый час → Telegram / ситуационный центр акимата.
+Без интернета модель работает локально.
+""")
