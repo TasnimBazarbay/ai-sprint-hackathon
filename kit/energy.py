@@ -315,13 +315,48 @@ def alert_text(feeder: str, fc: pd.DataFrame, threshold: float, p_alert: float) 
         kz = f"{feeder}: алдағы {len(fc)} сағатта {threshold:.2f} МВт шегінен асу күтілмейді. Ең жоғары жүктеме {peak.time:%H:%M}-де {peak.forecast:.2f} МВт."
         return lvl, ru, kz
     first = risky.iloc[0]
+    over = fc[fc.forecast > threshold]
+    shed = float((over.forecast - threshold).max()) if len(over) else 0.0
+    win = f"{over.time.min():%H:%M}–{(over.time.max() + pd.Timedelta(hours=1)):%H:%M}" if len(over) else f"{first.time:%H:%M}"
     hrs_to = int((first.time - fc.time.iloc[0]).total_seconds() // 3600) + 1
     lvl = "тревога"
     cause = "жара и кондиционеры" if first.temp >= 28 else ("мороз и обогреватели" if first.temp <= 0 else "вечерний пик потребления")
     ru = (f"{feeder}: через ~{hrs_to} ч ({first.time:%H:%M}) вероятность превышения порога {threshold:.2f} МВт — {first.p_exceed:.0%}. "
           f"Пик {peak.forecast:.2f} МВт ({peak.forecast / threshold:.0%} порога) около {peak.time:%H:%M}; прогноз температуры на час риска {first.temp:.0f} °C, вероятная причина: {cause}. "
-          f"Рекомендация: подготовить перевод части нагрузки на соседний фидер, предупредить дежурную бригаду.")
+          f"Рекомендация: снять или перевести на соседний фидер ≈{max(shed, 0.05):.2f} МВт в {win}, предупредить дежурную бригаду.")
     kz = (f"{feeder}: шамамен {hrs_to} сағаттан кейін ({first.time:%H:%M}) {threshold:.2f} МВт шегінен асу ықтималдығы — {first.p_exceed:.0%}. "
           f"Ең жоғары жүктеме {peak.forecast:.2f} МВт, {peak.time:%H:%M} шамасында; қауіпті сағаттағы болжамды температура {first.temp:.0f} °C. "
-          f"Ұсыныс: жүктеменің бір бөлігін көрші фидерге ауыстыруға дайындалу, кезекші бригаданы ескерту.")
+          f"Ұсыныс: {win} аралығында ≈{max(shed, 0.05):.2f} МВт жүктемені азайту немесе көрші фидерге ауыстыру, кезекші бригаданы ескерту.")
     return lvl, ru, kz
+
+
+FEATURE_NAMES = ["Горизонт прогноза", "Час суток", "День недели", "Месяц", "Температура в целевой час",
+                 "Нагрузка сейчас", "Нагрузка вчера в этот час", "Нагрузка неделю назад", "Средняя нагрузка за сутки",
+                 "Температура сейчас"]
+
+
+def feature_importance(model: PeakForecaster, df: pd.DataFrame, test_start: int, n: int = 3000, seed: int = 0) -> pd.Series:
+    """Что сильнее всего влияет на прогноз: насколько растёт ошибка, если перемешать признак (permutation importance)."""
+    rng = np.random.default_rng(seed)
+    load, temp, times = df.load_mw.values, df.temp.values, pd.DatetimeIndex(df.time)
+    hi = len(df) - MAX_H - 1
+    origins = rng.integers(max(LEVEL_H, test_start), hi, n) if hi > max(LEVEL_H, test_start) + 10 else rng.integers(LEVEL_H, hi, n)
+    h = rng.integers(1, MAX_H + 1, n)
+    lvl = _level(load, origins)
+    X = _norm(_features(load, temp, times, origins, h), lvl)
+    y = load[origins + h]
+    base = np.mean(np.abs(model.model.predict(X) * lvl - y))
+    imp = {}
+    for j, name in enumerate(FEATURE_NAMES):
+        Xp = X.copy()
+        Xp[:, j] = rng.permutation(Xp[:, j])
+        imp[name] = np.mean(np.abs(model.model.predict(Xp) * lvl - y)) - base
+    s_ = pd.Series(imp).clip(lower=0)
+    return (s_ / s_.sum()).sort_values()
+
+
+def peak_hours_error(frame: pd.DataFrame, top: float = 0.1) -> tuple[float, float]:
+    """Средняя ошибка (МВт) в 10% самых нагруженных часов: модель и «как вчера» не считаем здесь — только модель."""
+    q = frame.actual.quantile(1 - top)
+    f = frame[frame.actual >= q]
+    return float(np.mean(np.abs(f.forecast - f.actual))), float(len(f))

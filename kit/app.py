@@ -151,7 +151,7 @@ fig.add_vline(x=df_f.time.iloc[origin], line_dash="dot", line_color="#94a3b8")
 fig.update_layout(height=430, margin=dict(l=10, r=10, t=10, b=10), yaxis_title="МВт", legend=dict(orientation="h", y=-0.15))
 st.plotly_chart(fig, key="main_chart")
 
-tab0, tab1, tab2, tab3 = st.tabs(["🌍 Карта города", "🗺️ Ситуационный центр", "✅ Проверка на истории", "ℹ️ Как это работает"])
+tab0, tab1, tab2, tab4, tab3 = st.tabs(["🌍 Карта города", "🗺️ Ситуационный центр", "✅ Проверка на истории", "🔎 Почему такой прогноз", "ℹ️ Как это работает"])
 
 # ---------------- 3D-карта (фронтенд из map/template.html + живые прогнозы модели)
 with tab0:
@@ -217,6 +217,8 @@ with tab2:
         "Ложных тревог": [mdl["ложных тревог"], nv["ложных тревог"]],
         "Средняя ошибка, МВт": [round(bt["mae"], 3), round(bt["mae_naive"], 3)],
     }), hide_index=True)
+    pe, pn = energy.peak_hours_error(bt["frame"])
+    st.caption(f"Ошибка прогноза в 10% самых нагруженных часов (самое важное для диспетчера): {pe:.2f} МВт, это {pe / thr:.1%} от порога.")
     if up is None:
         @st.cache_data(show_spinner=False)
         def all_feeders(today_: str, lead_: int, p_: float):
@@ -244,6 +246,29 @@ with tab2:
     st.caption(f"Тестовый период: {pd.Timestamp(TEST_START):%d.%m.%Y} — сегодня; модель эти данные не видела. "
                "Пик = подряд идущие часы выше порога (разрывы до 2 ч объединяются). Обнаружен = тревога была за "
                f"{lead} ч или раньше (допуск ±1 ч). **Данные синтетические.**")
+
+# ---------------- почему такой прогноз
+with tab4:
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("**Что сильнее всего влияет на прогноз**")
+        imp = energy.feature_importance(model, df_f, test_start)
+        fi = go.Figure(go.Bar(x=imp.values * 100, y=imp.index, orientation="h", marker_color="#2563eb",
+                              text=[f"{v:.0%}" for v in imp.values], textposition="outside"))
+        fi.update_layout(height=420, margin=dict(l=10, r=40, t=10, b=10), xaxis_title="Вклад в точность, %")
+        st.plotly_chart(fi, key="fi_chart")
+        st.caption("Насколько вырастет ошибка, если модель «забудет» этот признак (permutation importance). "
+                   "Модель опирается на ритм потребления (вчера, неделю назад, час суток) и на погоду.")
+    with c2:
+        st.markdown("**Как температура влияет на нагрузку**")
+        h = df_f.iloc[max(0, origin - 24 * 365): origin + 1]
+        ev = h[h.time.dt.hour.isin([19, 20, 21])]
+        sc = go.Figure(go.Scatter(x=ev.temp, y=ev.load_mw, mode="markers", marker=dict(size=4, color="#f59e0b", opacity=0.45), name="вечерние часы"))
+        sc.add_hline(y=thr, line_dash="dash", line_color="#dc2626", annotation_text="Порог")
+        sc.update_layout(height=420, margin=dict(l=10, r=10, t=10, b=10), xaxis_title="Температура, °C", yaxis_title="Нагрузка в 19–21 ч, МВт")
+        st.plotly_chart(sc, key="temp_chart")
+        st.caption("Вечерняя нагрузка за последний год. Видна U-форма: и мороз (обогреватели), и жара (кондиционеры) "
+                   "разгоняют сеть к порогу — поэтому модели нужен прогноз погоды.")
 
 # ---------------- как работает
 with tab3:
