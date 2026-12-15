@@ -61,8 +61,15 @@ today = str(pd.Timestamp.now(tz="Asia/Aqtobe").date())
 # ---------------- боковая панель
 st.sidebar.title("⚡ Жарық Сақшы")
 st.sidebar.caption("Свет под защитой: предупреждаем энергетиков о перегрузке заранее")
-feeder = st.sidebar.selectbox("Участок сети", list(energy.FEEDERS))
-df_f = load_data(feeder, today)
+up = st.sidebar.file_uploader("Свои данные (CSV: time, load_mw, temp)", type="csv",
+                              help="Почасовые данные участка: время, нагрузка в МВт, температура. Минимум 60 дней.")
+if up is not None:
+    feeder = "Загруженные данные"
+    df_f = pd.read_csv(up, parse_dates=["time"]).sort_values("time").reset_index(drop=True)[["time", "load_mw", "temp"]]
+    TEST_START = df_f.time.values[int(len(df_f) * 0.75)]
+else:
+    feeder = st.sidebar.selectbox("Участок сети", list(energy.FEEDERS))
+    df_f = load_data(feeder, today)
 thr = st.sidebar.number_input("Порог нагрузки, МВт", value=energy.default_threshold(df_f), step=0.1,
                               help="По умолчанию — 97-й перцентиль нагрузки за год (условная допустимая нагрузка фидера)")
 p_alert = st.sidebar.slider("Тревога, если вероятность превышения ≥", 0.1, 0.9, 0.5, 0.05)
@@ -72,8 +79,17 @@ temp_shift = st.sidebar.slider("Сценарий «что если»: измен
                                help="Например +8 °C — аномальная жара, −12 °C — резкое похолодание")
 st.sidebar.warning("Данные о нагрузке — **синтетические** (смоделированы по климату и структуре потребления Атырау). Погода «Сейчас» — реальная, Open-Meteo.")
 
+@st.cache_resource(show_spinner=False)
+def get_model_uploaded(data: pd.DataFrame, threshold: float, test_start_ts):
+    ts = int(np.searchsorted(data.time.values, test_start_ts))
+    return energy.PeakForecaster().fit(data, ts, threshold=threshold), ts
+
+
 with st.spinner("Обучаю модель на истории участка…"):
-    model, test_start = get_model(feeder, today, round(thr, 2))
+    if up is not None:
+        model, test_start = get_model_uploaded(df_f, round(thr, 2), TEST_START)
+    else:
+        model, test_start = get_model(feeder, today, round(thr, 2))
 
 # ---------------- момент прогноза
 if mode.startswith("Сейчас"):
@@ -82,8 +98,8 @@ if mode.startswith("Сейчас"):
     temp_future = w.temp.values if w is not None else None
     weather_note = "реальный прогноз Open-Meteo" if w is not None else "нет интернета — синтетический прогноз погоды"
 else:
-    day = st.sidebar.date_input("Дата", value=pd.Timestamp("2026-07-20"),
-                                min_value=pd.Timestamp("2026-06-02"), max_value=pd.Timestamp(today) - pd.Timedelta(days=2))
+    lo, hi = pd.Timestamp(TEST_START) + pd.Timedelta(days=1), df_f.time.iloc[-1] - pd.Timedelta(days=2)
+    day = st.sidebar.date_input("Дата", value=min(max(pd.Timestamp("2026-06-10"), lo), hi), min_value=lo, max_value=hi)
     hour = st.sidebar.slider("Час прогноза", 0, 23, 14)
     origin = int(np.searchsorted(df_f.time.values, np.datetime64(pd.Timestamp(day) + pd.Timedelta(hours=hour))))
     temp_future = None
@@ -140,7 +156,7 @@ tab1, tab2, tab3 = st.tabs(["🗺️ Ситуационный центр", "✅ 
 # ---------------- ситуационный центр
 with tab1:
     rows = []
-    for f in energy.FEEDERS:
+    for f in ([] if up is not None else energy.FEEDERS):
         d = load_data(f, today)
         th = energy.default_threshold(d)
         m, _ = get_model(f, today, round(th, 2))
@@ -151,7 +167,8 @@ with tab1:
         rows.append({"Участок": f, "Статус": {"норма": "🟢 норма", "внимание": "🟠 внимание", "тревога": "🔴 тревога"}[lv],
                      "Пик, МВт": round(r.forecast.max(), 2), "% порога": f"{r.forecast.max() / th:.0%}",
                      "Вероятность": f"{r.p_exceed.max():.0%}", "Первый риск": first.time.iloc[0].strftime("%H:%M") if len(first) else "—"})
-    st.dataframe(pd.DataFrame(rows), hide_index=True)
+    if rows:
+        st.dataframe(pd.DataFrame(rows), hide_index=True)
     st.caption("Все участки на одном экране — для ситуационного центра акимата и диспетчерской «Атырау Жарык».")
 
 # ---------------- проверка
