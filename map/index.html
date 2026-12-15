@@ -364,7 +364,7 @@ const TIMES = Object.keys(MD.times);              // now, plus6, tomorrow
 const SCEN = Object.keys(MD.scenarios);           // base, frost, heat, peak, substation
 const DIST = MD.districts;
 const T_KZ = {now:'Қазір', plus6:'6 сағаттан кейін', tomorrow:'Ертең'};
-const KZ_LABELS = {base:'Қалыпты болжам', frost:'Аяз', heat:'Аптап', peak:'Қарбалас сағат', substation:'Қосалқы станциядағы апат'};
+const KZ_LABELS = {base:'Қалыпты болжам', frost:'Аяз', heat:'Аптап', peak:'Қарбалас сағат', substation:'Қосалқы станциядағы апат: желі 20% аз көтереді'};
 const S_KZ = Object.fromEntries(SCEN.map(s=>{
   const value=MD.scenarios[s].match(/[+−-]\d+\s*(?:°C|%)/)?.[0];
   return [s,[KZ_LABELS[s]||MD.scenarios[s],value].filter(Boolean).join(' ')];
@@ -929,7 +929,7 @@ function renderPanel(){
   const techOpen=$('detail').querySelector('details.tech')?.open ?? true;
   const open=$('detail').querySelector('details.tg')?.open;
   const pl=plain(m), myTP=TP.filter(t=>(t.scenarios?t.district:districtOf([t.lon,t.lat]))===sel), nTP=myTP.length;
-  const tpList=myTP.filter(t=>t.scenarios).map(t=>{const q=tpMoment(t);return `<div class="tp-line" style="margin-top:4px"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${MD.legend[q.status]}"></i><span><b>${t.name}</b> · ${plain(q).a} · ${Math.round(q.pct_of_threshold*100)}%</span></div>`;}).join('');
+  const tpList=myTP.filter(t=>t.scenarios).map(t=>{const q=tpMoment(t);return `<div class="tp-line" style="margin-top:4px"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:${MD.legend[q.status]}"></i><span><b>${t.name}</b> · ${plain(q).a} · ${L('пик','шың')} ${Math.round(q.pct_of_threshold*100)}% ${L('от допустимой','рұқсат етілгеннен')}, ${L('вероятность','ықтималдық')} ${Math.round(q.p_exceed*100)}%</span></div>`;}).join('');
   const metric=(title,value,unit='')=>`<div><div class="k">${title}</div><div class="v">${value}<small>${unit}</small></div></div>`;
   $('panel').style.setProperty('--c',color(m));
   $('panel').setAttribute('aria-label',d.name);
@@ -982,6 +982,7 @@ function select(i){
 }
 function backToCity(){
   const index=sel;
+  if($('q')) $('q').value='';
   sel=null;
   document.body.classList.remove('panel-open');
   $('panel').hidden=true;
@@ -1025,13 +1026,13 @@ function tourSteps(){ return [
   {el:'#labels .point:not([hidden]) .tag',t:L('Районы Атырау','Атырау аудандары'),
    p:L('Цвет района — прогноз ИИ: зелёный — нагрузка в норме, жёлтый — близка к допустимой, красный — вероятна перегрузка сети. Значки молнии — трансформаторные подстанции, у каждой свой прогноз.','Аудан түсі — ЖИ болжамы: жасыл — жүктеме қалыпты, сары — рұқсат етілгенге жақын, қызыл — желінің шамадан тыс жүктелуі ықтимал. Найзағай белгілері — трансформаторлық қосалқы станциялар, әрқайсысының өз болжамы бар.')},
   {el:'#q',t:L('Найдите свой район','Ауданыңызды табыңыз'),
-   p:L('Начните вводить название, например «Нурсая», и откройте прогноз со советами.','Атауын жаза бастаңыз, мысалы «Нұрсая», және кеңестері бар болжамды ашыңыз.')},
+   p:L('Начните вводить название, например «Нурсая», и откройте прогноз с советами.','Атауын жаза бастаңыз, мысалы «Нұрсая», және кеңестері бар болжамды ашыңыз.')},
   {el:'#times',t:L('Сейчас, через 6 часов или завтра','Қазір, 6 сағаттан кейін немесе ертең'),
    p:L('Переключайте время, чтобы узнать, что будет вечером или завтра.','Кешке немесе ертең не болатынын білу үшін уақытты ауыстырыңыз.')},
   {el:'#scen',t:L('А что если?','Ал егер…?'),
    p:L('Проверьте, что будет в сильный мороз, жару, час пик или при аварии на подстанции.','Қатты аяз, аптап, қарбалас сағат немесе қосалқы станциядағы апат кезінде не болатынын тексеріңіз.')},
   {el:'#legend',t:L('Значки на карте','Картадағы белгілер'),
-   p:L('Жёлтая молния — трансформаторная подстанция. Рамка значка окрашена в цвет района.','Сары найзағай — трансформаторлық қосалқы станция. Белгі жақтауы аудан түсіне боялған.')},
+   p:L('Жёлтая молния — трансформаторная подстанция. У каждой ТП своя модель ИИ: цвет рамки — её собственный прогноз, он может отличаться от района.','Сары найзағай — трансформаторлық қосалқы станция. Әр ҚС-тың жеке ЖИ моделі бар: жақтау түсі — оның өз болжамы, ол аудан түсінен өзгеше болуы мүмкін.')},
 ];}
 let tourI=-1;
 function tour(i){

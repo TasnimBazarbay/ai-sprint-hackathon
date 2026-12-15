@@ -90,19 +90,38 @@ up = st.sidebar.file_uploader("Свои данные (CSV: time, load_mw, temp)"
                               help="Почасовые данные участка: время, нагрузка в МВт, температура. Минимум 60 дней.")
 if up is not None:
     feeder = "Загруженные данные"
-    df_f = pd.read_csv(up, parse_dates=["time"]).sort_values("time").reset_index(drop=True)[["time", "load_mw", "temp"]]
+    try:
+        raw = pd.read_csv(up)
+    except Exception as e:
+        st.error(f"Не удалось прочитать CSV: {e}"); st.stop()
+    miss = [c for c in ("time", "load_mw", "temp") if c not in raw.columns]
+    if miss:
+        st.error(f"В CSV нет столбцов: {', '.join(miss)}. Нужны: time, load_mw, temp."); st.stop()
+    raw["time"] = pd.to_datetime(raw["time"], errors="coerce")
+    raw[["load_mw", "temp"]] = raw[["load_mw", "temp"]].apply(pd.to_numeric, errors="coerce")
+    bad = int(raw[["time", "load_mw", "temp"]].isna().any(axis=1).sum())
+    df_f = (raw.dropna(subset=["time", "load_mw", "temp"]).drop_duplicates("time").sort_values("time")
+            .reset_index(drop=True)[["time", "load_mw", "temp"]])
+    if bad:
+        st.sidebar.warning(f"Пропущено строк с пустыми или неверными значениями: {bad}.")
+    if len(df_f) < 24 * 60:
+        st.error(f"Мало данных: {len(df_f) / 24:.0f} дн. Нужно минимум 60 дней почасовых записей."); st.stop()
     TEST_START = df_f.time.values[int(len(df_f) * 0.75)]
 else:
     feeder = st.sidebar.selectbox("Участок сети", list(energy.FEEDERS))
     df_f = load_data(feeder, now_key)
-thr = st.sidebar.number_input("Порог нагрузки, МВт", value=energy.default_threshold(df_f), step=0.1,
+thr = st.sidebar.number_input("Порог нагрузки, МВт", value=energy.default_threshold(df_f, TEST_START if up is not None else energy.TEST_START),
+                              min_value=0.1, step=0.1,
                               help="По умолчанию — 99-й перцентиль нагрузки за год (условная допустимая нагрузка фидера)")
 p_alert = st.sidebar.slider("Тревога, если вероятность превышения ≥", 0.1, 0.9, 0.5, 0.05)
 horizon = st.sidebar.slider("Горизонт прогноза, часов", 6, 24, 24)
 mode = st.sidebar.radio("Момент прогноза", ["Сейчас (реальная погода)", "День из истории"])
 temp_shift = st.sidebar.slider("Сценарий «что если»: изменить температуру, °C", -15, 15, 0,
                                help="Например +8 °C — аномальная жара, −12 °C — резкое похолодание")
-st.sidebar.warning("Данные о нагрузке — **синтетические** (смоделированы по климату и структуре потребления Атырау). Погода «Сейчас» — реальная, Open-Meteo.")
+if up is not None:
+    st.sidebar.info("Сейчас используются **ваши данные** из CSV. Карта и ситуационный центр остаются демонстрационными (синтетика).")
+else:
+    st.sidebar.warning("Данные о нагрузке — **синтетические** (смоделированы по климату и структуре потребления Атырау). Погода «Сейчас» — реальная, Open-Meteo, если доступна.")
 
 @st.cache_resource(show_spinner=False)
 def get_model_uploaded(data: pd.DataFrame, threshold: float, test_start_ts):
@@ -183,9 +202,10 @@ with st.expander("📋 Прогноз по часам и скачивание"):
         tbl = tbl.merge(fact[["time", "load_mw"]].rename(columns={"load_mw": "fact"}), on="time", how="left")
     tbl = tbl.rename(columns={"time": "Время", "forecast": "Прогноз, МВт", "low": "Нижняя граница", "high": "Верхняя граница",
                               "p_exceed": "Вероятность превышения", "temp": "Температура, °C", "fact": "Факт, МВт"})
+    tbl["Вероятность превышения"] = (tbl["Вероятность превышения"] * 100).round(0).astype(int).astype(str) + "%"
     st.dataframe(tbl.round(3), hide_index=True)
     st.download_button("⬇️ Скачать прогноз (CSV)", tbl.to_csv(index=False).encode("utf-8-sig"),
-                       file_name=f"prognoz_{feeder.split(' ')[0]}_{df_f.time.iloc[origin]:%Y%m%d_%H}.csv", mime="text/csv")
+                       file_name=f"prognoz_{feeder.split(' ')[0]}_{df_f.time.iloc[origin]:%Y%m%d_%H}{f'_temp{temp_shift:+d}C' if temp_shift else ''}.csv", mime="text/csv")
 
 tab0, tab1, tab2, tab4, tab3 = st.tabs(["🌍 Карта города", "🗺️ Ситуационный центр", "✅ Проверка на истории", "🔎 Почему такой прогноз", "ℹ️ Как это работает"])
 
@@ -270,8 +290,12 @@ with tab2:
     mdl, nv = bt["model"], bt["naive"]
     gain = 1 - bt["mae"] / bt["mae_naive"]
     h1, h2 = st.columns(2)
-    h1.metric("Прогноз точнее базового метода «как вчера»", f"на {gain:.0%}", help="Насколько меньше средняя ошибка прогноза, МВт")
-    h2.metric("Ловим перегрузок", f"{mdl['доля обнаруженных']:.0%}", f"против {nv['обнаружено'] / max(nv['пиков всего'], 1):.0%} у «как вчера»", delta_color="off")
+    h1.metric("Прогноз точнее базового метода «как вчера»" if gain >= 0 else "Ошибка прогноза относительно «как вчера»",
+              f"на {gain:.0%}" if gain >= 0 else f"выше на {-gain:.0%}", help="Насколько меньше средняя ошибка прогноза, МВт")
+    if mdl["пиков всего"]:
+        h2.metric("Ловим перегрузок", f"{mdl['доля обнаруженных']:.0%}", f"против {nv['обнаружено'] / max(nv['пиков всего'], 1):.0%} у «как вчера»", delta_color="off")
+    else:
+        h2.metric("Ловим перегрузок", "—", "в проверочном периоде нет пиков выше порога", delta_color="off")
     a, b, c, d = st.columns(4)
     a.metric("Пиков в тестовом периоде", mdl["пиков всего"])
     b.metric("Обнаружено", mdl["обнаружено"], f"{mdl['доля обнаруженных']:.0%}", delta_color="off")
@@ -322,9 +346,10 @@ with tab4:
         imp = energy.feature_importance(model, df_f, test_start)
         fi = go.Figure(go.Bar(x=imp.values * 100, y=imp.index, orientation="h", marker_color="#2563eb",
                               text=[f"{v:.0%}" for v in imp.values], textposition="outside"))
-        fi.update_layout(height=420, margin=dict(l=10, r=40, t=10, b=10), xaxis_title="Вклад в точность, %")
+        fi.update_layout(height=420, margin=dict(l=10, r=40, t=10, b=10), xaxis_title="Доля в общей важности, %")
         st.plotly_chart(fi, key="fi_chart")
-        st.caption("Насколько вырастет ошибка, если модель «забудет» этот признак (permutation importance). "
+        st.caption("Важность признаков методом перестановки (permutation importance) на проверочном периоде: перемешиваем один признак "
+                   "и смотрим, насколько растёт ошибка; доли нормированы так, чтобы в сумме было 100%. "
                    "Модель опирается на ритм потребления (вчера, неделю назад, час суток) и на погоду.")
     with c2:
         st.markdown("**Как температура влияет на нагрузку**")
