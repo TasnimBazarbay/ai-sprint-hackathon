@@ -61,10 +61,18 @@ def fetch_weather_forecast(hours: int = 48) -> pd.DataFrame | None:
 
 # ---------------------------------------------------------------- нагрузка
 
+SERIES_END = "2027-01-01"  # ряд всегда генерируется до этой даты и обрезается — цифры не меняются в течение дня
+
+
 def synthetic_load(feeder: str, start="2025-01-01", end="2026-12-15") -> pd.DataFrame:
+    full = _synthetic_full(feeder, start)
+    return full[full.time < pd.Timestamp(end)].reset_index(drop=True)
+
+
+def _synthetic_full(feeder: str, start: str) -> pd.DataFrame:
     p = FEEDERS[feeder]
     rng = np.random.default_rng(p["seed"])
-    idx = pd.date_range(start, end, freq="h", inclusive="left")
+    idx = pd.date_range(start, SERIES_END, freq="h", inclusive="left")
     t = synthetic_temperature(idx, p["seed"])
     h = idx.hour.values
     dow = idx.dayofweek.values
@@ -83,9 +91,16 @@ def synthetic_load(feeder: str, start="2025-01-01", end="2026-12-15") -> pd.Data
     return pd.DataFrame({"time": idx, "load_mw": np.round(load, 3), "temp": np.round(t, 1)})
 
 
-def default_threshold(df: pd.DataFrame) -> float:
-    """Порог по умолчанию: 99-й перцентиль последних 365 дней (≈ допустимая нагрузка фидера)."""
-    return float(np.round(df.load_mw.tail(24 * 365).quantile(0.99), 2))
+TEST_START = "2026-06-01"  # всё, что раньше, — обучение и настройка; всё, что позже, — только проверка
+
+
+def default_threshold(df: pd.DataFrame, test_start: str | None = TEST_START) -> float:
+    """Порог по умолчанию: 99-й перцентиль нагрузки за последние 365 дней ДО начала проверочного периода
+    (≈ допустимая нагрузка фидера). Проверочные данные в расчёт порога не попадают."""
+    d = df[df.time < pd.Timestamp(test_start)] if test_start is not None else df
+    if len(d) < 24 * 30:  # загруженные данные: берём первые 75% как обучение
+        d = df.iloc[: int(len(df) * 0.75)]
+    return float(np.round(d.load_mw.tail(24 * 365).quantile(0.99), 2))
 
 # ---------------------------------------------------------------- признаки и модель
 
@@ -215,9 +230,14 @@ def _raw_events(mask: np.ndarray) -> list[tuple[int, int]]:
     return ev
 
 
-def backtest(model: PeakForecaster, df: pd.DataFrame, test_start: int, threshold: float, lead: int = 3, p_alert: float = 0.5, tol: int = 1) -> dict:
+BT_END = "2026-12-15"  # проверка всегда до этой даты — одинаковые цифры весь день
+
+
+def backtest(model: PeakForecaster, df: pd.DataFrame, test_start: int, threshold: float, lead: int = 3, p_alert: float = 0.5, tol: int = 1, end: str | None = BT_END) -> dict:
     """Предупреждение за `lead` часов: для каждого часа теста берём прогноз, сделанный за lead часов до него.
     Считаем на уровне СОБЫТИЙ: пик = подряд идущие часы выше порога."""
+    if end is not None and df.time.iloc[-1] >= pd.Timestamp(end):
+        df = df[df.time < pd.Timestamp(end)]
     load, temp, times = df.load_mw.values, df.temp.values, pd.DatetimeIndex(df.time)
     tgt = np.arange(test_start, len(df))
     origins = tgt - lead
@@ -272,9 +292,9 @@ def alert_text(feeder: str, fc: pd.DataFrame, threshold: float, p_alert: float) 
     lvl = "тревога"
     cause = "жара и кондиционеры" if first.temp >= 28 else ("мороз и обогреватели" if first.temp <= 0 else "вечерний пик потребления")
     ru = (f"{feeder}: через ~{hrs_to} ч ({first.time:%H:%M}) вероятность превышения порога {threshold:.2f} МВт — {first.p_exceed:.0%}. "
-          f"Пик {peak.forecast:.2f} МВт ({peak.forecast / threshold:.0%} порога) около {peak.time:%H:%M}, температура {first.temp:.0f} °C, причина: {cause}. "
+          f"Пик {peak.forecast:.2f} МВт ({peak.forecast / threshold:.0%} порога) около {peak.time:%H:%M}; прогноз температуры на час риска {first.temp:.0f} °C, вероятная причина: {cause}. "
           f"Рекомендация: подготовить перевод части нагрузки на соседний фидер, предупредить дежурную бригаду.")
     kz = (f"{feeder}: шамамен {hrs_to} сағаттан кейін ({first.time:%H:%M}) {threshold:.2f} МВт шегінен асу ықтималдығы — {first.p_exceed:.0%}. "
-          f"Ең жоғары жүктеме {peak.forecast:.2f} МВт, {peak.time:%H:%M} шамасында, температура {first.temp:.0f} °C. "
+          f"Ең жоғары жүктеме {peak.forecast:.2f} МВт, {peak.time:%H:%M} шамасында; қауіпті сағаттағы болжамды температура {first.temp:.0f} °C. "
           f"Ұсыныс: жүктеменің бір бөлігін көрші фидерге ауыстыруға дайындалу, кезекші бригаданы ескерту.")
     return lvl, ru, kz
