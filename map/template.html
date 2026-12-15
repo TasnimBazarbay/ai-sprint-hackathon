@@ -998,8 +998,11 @@ document.addEventListener('keydown',e=>{
 // ---------- поиск района (как в 2ГИС) ----------
 $('search').insertAdjacentHTML('afterbegin',icon('M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4'));
 function showSugg(){
-  const v=$('q').value.trim().toLowerCase();
-  const list=DIST.map((d,i)=>({d,i})).filter(({d})=>!v||d.name.toLowerCase().includes(v)||d.id.includes(v));
+  // поиск по-русски, по-казахски и латиницей: Балықшы = Балыкшы = balykshy
+  const KZ={'қ':'к','ұ':'у','ү':'у','ә':'а','ө':'о','ң':'н','ғ':'г','һ':'х','і':'и','ё':'е'};
+  const norm=x=>x.toLowerCase().replace(/[құүәөңғһіё]/g,c=>KZ[c]);
+  const v=norm($('q').value.trim());
+  const list=DIST.map((d,i)=>({d,i})).filter(({d})=>!v||norm(d.name).includes(v)||d.id.includes(v));
   $('sugg').innerHTML=list.length ? list.map(({d,i})=>{ const m=moment(d);
       return `<button data-i="${i}"><i style="background:${color(m)}"></i>${d.name}<small>${plain(m).a}</small></button>`; }).join('')
     : `<div class="sub" style="padding:8px 10px">${L('Сейчас на карте','Қазір картада')}: ${DIST.map(d=>d.name).join(', ')}</div>`;

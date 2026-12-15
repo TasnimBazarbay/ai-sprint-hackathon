@@ -39,21 +39,22 @@ TEST_START = np.datetime64(energy.TEST_START)
 
 
 @st.cache_data(show_spinner=False)
-def load_data(feeder: str, today: str) -> pd.DataFrame:
-    end = pd.Timestamp(today) + pd.Timedelta(hours=pd.Timestamp.now(tz="Asia/Aqtobe").hour + 1)
+def load_data(feeder: str, now_key: str) -> pd.DataFrame:
+    """now_key = 'ГГГГ-ММ-ДД ЧЧ' — данные до текущего часа включительно (кэш обновляется каждый час)."""
+    end = pd.Timestamp(now_key + ":00") + pd.Timedelta(hours=1)
     return energy.synthetic_load(feeder, end=end)
 
 
 @st.cache_resource(show_spinner=False)
 def get_model(feeder: str, today: str, threshold: float):
-    df = load_data(feeder, today)
+    df = load_data(feeder, today + " 00")
     ts = int(np.searchsorted(df.time.values, TEST_START))
     return energy.PeakForecaster().fit(df, ts, threshold=threshold), ts
 
 
 @st.cache_resource(show_spinner=False)
 def get_tp_model(name: str, today: str):
-    d = load_data(name, today)
+    d = load_data(name, today + " 00")
     th = energy.default_threshold(d)
     ts = int(np.searchsorted(d.time.values, TEST_START))
     return energy.PeakForecaster(max_iter=200).fit(d, ts, threshold=th), ts, th
@@ -80,6 +81,7 @@ def weather():
 
 
 today = str(pd.Timestamp.now(tz="Asia/Aqtobe").date())
+now_key = pd.Timestamp.now(tz="Asia/Aqtobe").strftime("%Y-%m-%d %H")
 
 # ---------------- боковая панель
 st.sidebar.title("⚡ Жарық Сақшы")
@@ -92,7 +94,7 @@ if up is not None:
     TEST_START = df_f.time.values[int(len(df_f) * 0.75)]
 else:
     feeder = st.sidebar.selectbox("Участок сети", list(energy.FEEDERS))
-    df_f = load_data(feeder, today)
+    df_f = load_data(feeder, now_key)
 thr = st.sidebar.number_input("Порог нагрузки, МВт", value=energy.default_threshold(df_f), step=0.1,
                               help="По умолчанию — 99-й перцентиль нагрузки за год (условная допустимая нагрузка фидера)")
 p_alert = st.sidebar.slider("Тревога, если вероятность превышения ≥", 0.1, 0.9, 0.5, 0.05)
@@ -152,7 +154,8 @@ c4.metric("Макс. вероятность превышения", f"{fc.p_excee
 
 box = st.error if level == "тревога" else (st.warning if level == "внимание" else st.success)
 box(f"**Диспетчеру:** {txt_ru}\n\n**Диспетчерге:** {txt_kz}")
-if st.button("📨 Отправить предупреждение в Telegram дежурной смене"):
+if st.button("📨 Отправить предупреждение в Telegram дежурной смене", disabled=not mode.startswith("Сейчас"),
+             help="Только для прогноза «Сейчас»: исторический день — это демонстрация, по нему уведомления не отправляются."):
     st.info(send_telegram(f"{color} {level.upper()}\n\n{txt_ru}\n\n{txt_kz}"))
 
 # ---------------- график
@@ -199,6 +202,9 @@ with tab0:
         tpl = (_P(__file__).resolve().parent.parent / "map" / "template.html").read_text(encoding="utf-8")
         return tpl.replace("/*__MAPDATA__*/null", payload, 1)
 
+    if not mode.startswith("Сейчас") or temp_shift or up is not None:
+        st.info("Карта всегда показывает реальное время: «Сейчас», «+6 ч», «Завтра» и свои сценарии «что если». "
+                "Выбранный в панели слева день из истории, сдвиг температуры и загруженный CSV на карту не влияют.")
     try:
         with st.spinner("Готовлю карту: прогнозы модели по всем районам и сценариям…"):
             import hashlib
@@ -224,7 +230,7 @@ with tab1:
         cols = st.columns(4)
         same_origin = lambda d: len(d) - 1 if mode.startswith("Сейчас") else int(np.searchsorted(d.time.values, df_f.time.values[origin]))
         for i, f in enumerate(energy.FEEDERS):
-            d = load_data(f, today)
+            d = load_data(f, now_key)
             th = energy.default_threshold(d)
             m, _ = get_model(f, today, round(th, 2))
             r = m.predict(d, same_origin(d), horizon, th, temp_future)
@@ -241,7 +247,7 @@ with tab1:
                 tp_rows = []
                 for name, p in energy.TRANSFORMERS.items():
                     m, ts_, th = get_tp_model(name, today)
-                    d = load_data(name, today)
+                    d = load_data(name, now_key)
                     r = m.predict(d, same_origin(d), horizon, th, temp_future)
                     lv, ru, _ = energy.alert_text(name, r, th, p_alert)
                     first = r[r.p_exceed >= p_alert]
@@ -285,7 +291,7 @@ with tab2:
         def all_feeders(today_: str, lead_: int, p_: float):
             agg = {"Участок": [], "Пиков": [], "Обнаружено": [], "Пропущено": [], "Ложных тревог": [], "«Как вчера»: обнаружено": [], "«Как вчера»: ложных": []}
             for f in energy.FEEDERS:
-                d = load_data(f, today_)
+                d = load_data(f, today_ + " 00")
                 th = energy.default_threshold(d)
                 m_, ts_ = get_model(f, today_, round(th, 2))
                 b = energy.backtest(m_, d, ts_, th, lead=lead_, p_alert=p_)

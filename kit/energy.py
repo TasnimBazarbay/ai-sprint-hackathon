@@ -192,8 +192,8 @@ class PeakForecaster:
         X = _norm(_features(load, temp, times, origins, h), lvl)
         y_abs = load[origins + h]
         y = y_abs / lvl
-        # последние 30 дней обучения — для оценки неопределённости
-        cut = len(origins) - 24 * 30
+        # последние 30 дней обучения (на коротких данных — последняя четверть) — для оценки неопределённости
+        cut = len(origins) - min(24 * 30, len(origins) // 4)
         self.model.fit(X[:cut], y[:cut])
         res = y_abs[cut:] - self.model.predict(X[cut:]) * lvl[cut:]
         self.sigma = np.array([res[h[cut:] == k].std() if (h[cut:] == k).sum() > 5 else res.std() for k in range(1, MAX_H + 1)])
@@ -307,7 +307,7 @@ def backtest(model: PeakForecaster, df: pd.DataFrame, test_start: int, threshold
 
 # ---------------------------------------------------------------- сообщение диспетчеру
 
-def alert_text(feeder: str, fc: pd.DataFrame, threshold: float, p_alert: float) -> tuple[str, str, str]:
+def alert_text(feeder: str, fc: pd.DataFrame, threshold: float, p_alert: float, ref_time=None) -> tuple[str, str, str]:
     """Возвращает (уровень, текст на русском, текст на казахском). Без интернета — шаблон."""
     risky = fc[fc.p_exceed >= p_alert]
     peak = fc.loc[fc.forecast.idxmax()]
@@ -329,7 +329,9 @@ def alert_text(feeder: str, fc: pd.DataFrame, threshold: float, p_alert: float) 
     over = fc[fc.forecast > threshold]
     shed = float((over.forecast - threshold).max()) if len(over) else 0.0
     win = f"{over.time.min():%H:%M}–{(over.time.max() + pd.Timedelta(hours=1)):%H:%M}" if len(over) else f"{first.time:%H:%M}"
-    hrs_to = int((first.time - fc.time.iloc[0]).total_seconds() // 3600) + 1
+    # часы до риска считаем от момента прогноза (ref_time), а не от начала показанного окна
+    hrs_to = (int((first.time - pd.Timestamp(ref_time)).total_seconds() // 3600) if ref_time is not None
+              else int((first.time - fc.time.iloc[0]).total_seconds() // 3600) + 1)
     lvl = "тревога"
     cause = "жара и кондиционеры" if first.temp >= 28 else ("мороз и обогреватели" if first.temp <= 0 else "вечерний пик потребления")
     ru = (f"{feeder}: через ~{hrs_to} ч ({first.time:%H:%M}) вероятность превышения порога {threshold:.2f} МВт — {first.p_exceed:.0%}. "

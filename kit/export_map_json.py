@@ -64,8 +64,8 @@ def forecast48(model, df, origin, th, t):
     return pd.concat([f1, f2], ignore_index=True)
 
 
-def summarize(name, fc, thr, p_alert=0.5):
-    lvl, ru, kz = energy.alert_text(name, fc.reset_index(drop=True), thr, p_alert)
+def summarize(name, fc, thr, p_alert=0.5, ref_time=None):
+    lvl, ru, kz = energy.alert_text(name, fc.reset_index(drop=True), thr, p_alert, ref_time=ref_time)
     pk = fc.loc[fc.forecast.idxmax()]
     return {"status": lvl, "color": COLORS[lvl], "peak_mw": round(float(pk.forecast), 2), "peak_time": pk.time.strftime("%d.%m %H:%M"),
             "p_exceed": round(float(fc.p_exceed.max()), 3), "pct_of_threshold": round(float(pk.forecast / thr), 3),
@@ -121,7 +121,7 @@ def build_transformers(result, now, base_t):
              "threshold_mw": round(thr, 2), "scenarios": {}}
         for sk in SCENARIOS:
             fc, th = scenario_forecast(model, df, origin, thr, base_t, sk)
-            t["scenarios"][sk] = {tk: {kk: v for kk, v in summarize(name, fc.iloc[a_:b_], th).items() if kk not in ("text_ru", "text_kz")}
+            t["scenarios"][sk] = {tk: {kk: v for kk, v in summarize(name, fc.iloc[a_:b_], th, ref_time=df.time.iloc[origin]).items() if kk not in ("text_ru", "text_kz")}
                                   for tk, (_, a_, b_) in TIMES.items()}
         out.append(t)
     return out
@@ -147,7 +147,7 @@ def build(weather=None, fetch=True):
              "threshold_mw": thr, "scenarios": {}}
         for sk in SCENARIOS:
             fc, th = scenario_forecast(model, df, origin, thr, base_t, sk)
-            sc = {k: summarize(name, fc.iloc[a:b], th) for k, (_, a, b) in TIMES.items()}
+            sc = {k: summarize(name, fc.iloc[a:b], th, ref_time=df.time.iloc[origin]) for k, (_, a, b) in TIMES.items()}
             sc["threshold_mw"] = th
             sc["series"] = [{"time": r.time.isoformat(), "forecast": round(r.forecast, 3), "low": round(r.low, 3), "high": round(r.high, 3),
                              "p": round(float(r.p_exceed), 3), "temp": round(float(r.temp), 1)} for r in fc.itertuples()]
