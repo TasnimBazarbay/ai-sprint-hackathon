@@ -84,8 +84,8 @@ def synthetic_load(feeder: str, start="2025-01-01", end="2026-12-15") -> pd.Data
 
 
 def default_threshold(df: pd.DataFrame) -> float:
-    """Порог по умолчанию: 97-й перцентиль последних 365 дней (≈ допустимая нагрузка фидера)."""
-    return float(np.round(df.load_mw.tail(24 * 365).quantile(0.97), 2))
+    """Порог по умолчанию: 99-й перцентиль последних 365 дней (≈ допустимая нагрузка фидера)."""
+    return float(np.round(df.load_mw.tail(24 * 365).quantile(0.99), 2))
 
 # ---------------------------------------------------------------- признаки и модель
 
@@ -145,7 +145,7 @@ class PeakForecaster:
         res = y_abs[cut:] - self.model.predict(X[cut:]) * lvl[cut:]
         self.sigma = np.array([res[h[cut:] == k].std() if (h[cut:] == k).sum() > 5 else res.std() for k in range(1, MAX_H + 1)])
         self.model.fit(X, y)
-        if threshold is not None:
+        if threshold is not None and (y_abs > threshold).sum() >= 20:
             self.threshold = threshold
             pred = self.model.predict(X) * lvl
             Xc = np.column_stack([X, pred / threshold, (pred - threshold) / threshold])

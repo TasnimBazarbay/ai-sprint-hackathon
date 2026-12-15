@@ -71,7 +71,7 @@ else:
     feeder = st.sidebar.selectbox("Участок сети", list(energy.FEEDERS))
     df_f = load_data(feeder, today)
 thr = st.sidebar.number_input("Порог нагрузки, МВт", value=energy.default_threshold(df_f), step=0.1,
-                              help="По умолчанию — 97-й перцентиль нагрузки за год (условная допустимая нагрузка фидера)")
+                              help="По умолчанию — 99-й перцентиль нагрузки за год (условная допустимая нагрузка фидера)")
 p_alert = st.sidebar.slider("Тревога, если вероятность превышения ≥", 0.1, 0.9, 0.5, 0.05)
 horizon = st.sidebar.slider("Горизонт прогноза, часов", 6, 24, 24)
 mode = st.sidebar.radio("Момент прогноза", ["Сейчас (реальная погода)", "День из истории"])
