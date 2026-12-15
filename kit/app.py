@@ -156,7 +156,8 @@ tab0, tab1, tab2, tab3 = st.tabs(["🌍 Карта города", "🗺️ Си�
 # ---------------- 3D-карта (фронтенд из map/template.html + живые прогнозы модели)
 with tab0:
     @st.cache_data(show_spinner=False, ttl=3600)
-    def map_html(hour_key: str) -> str:
+    def map_html(hour_key: str, version: str) -> str:
+        """version — хэш template.html и export_map_json.py: при их изменении кэш сбрасывается."""
         import json as _json
         from pathlib import Path as _P
         import export_map_json
@@ -167,7 +168,11 @@ with tab0:
 
     try:
         with st.spinner("Готовлю карту: прогнозы модели по всем районам и сценариям…"):
-            html = map_html(pd.Timestamp.now(tz="Asia/Aqtobe").strftime("%Y-%m-%d %H"))
+            import hashlib
+            from pathlib import Path as _P2
+            _root = _P2(__file__).resolve().parent
+            _ver = hashlib.md5(((_root.parent / "map" / "template.html").read_bytes() + (_root / "export_map_json.py").read_bytes())).hexdigest()
+            html = map_html(pd.Timestamp.now(tz="Asia/Aqtobe").strftime("%Y-%m-%d %H"), _ver)
         if hasattr(st, "iframe"):
             st.iframe(html, height=820)
         else:  # старые версии Streamlit
