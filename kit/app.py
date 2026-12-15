@@ -22,14 +22,35 @@ except Exception:
 def send_telegram(text: str) -> str:
     import json
     import urllib.parse
+    import urllib.error
     import urllib.request
-    tok, chat = os.getenv("TELEGRAM_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
-    if not tok or not chat:
-        return "Telegram не настроен: задайте TELEGRAM_TOKEN и TELEGRAM_CHAT_ID."
+    def secret(*names):  # переменная окружения или секрет Streamlit Cloud (Settings → Secrets)
+        for n in names:
+            v = os.getenv(n)
+            if not v:
+                try:
+                    v = st.secrets.get(n)
+                except Exception:
+                    v = None
+            if v:
+                return str(v).strip()
+        return None
+    tok = secret("TELEGRAM_TOKEN", "BOT_TOKEN")
+    chat = secret("TELEGRAM_CHAT_ID", "CHAT_ID") or "@zharyk_saqshy_atyrau"
+    if not tok:
+        return "Telegram не настроен: задайте TELEGRAM_TOKEN (переменная окружения или Secrets в Streamlit Cloud)."
     try:
         data = urllib.parse.urlencode({"chat_id": chat, "text": text}).encode()
         with urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/sendMessage", data=data, timeout=10) as r:
-            return "Отправлено в Telegram ✅" if json.loads(r.read()).get("ok") else "Telegram вернул ошибку"
+            return f"Отправлено в Telegram ({chat}) ✅" if json.loads(r.read()).get("ok") else "Telegram вернул ошибку"
+    except urllib.error.HTTPError as e:
+        try:
+            desc = json.loads(e.read()).get("description", "")
+        except Exception:
+            desc = ""
+        hint = {401: "токен неверный — перевыпустите его в @BotFather", 400: "канал не найден — проверьте TELEGRAM_CHAT_ID",
+                403: "бот не администратор канала"}.get(e.code, "")
+        return f"Telegram отклонил сообщение ({e.code} {desc}). {hint}".strip()
     except Exception as e:
         return f"Не удалось отправить: {e}"
 
