@@ -27,6 +27,17 @@ FEEDERS = {
     "Жулдыз — фидер 10 кВ": {"base": 4.5, "heat": 0.14, "cold": 0.09, "growth": 0.08, "seed": 4},
 }
 
+# Трансформаторные подстанции (ТП) внутри районов: у каждой свой профиль и своя модель
+TRANSFORMERS = {}
+for _i, (_f, _p) in enumerate(FEEDERS.items()):
+    _district = _f.split(" — ")[0]
+    for _k, (_share, _dh, _dc, _dg) in enumerate([(0.42, 1.15, 0.9, 1.3), (0.33, 0.85, 1.25, 0.8), (0.25, 1.0, 1.0, 1.0)]):
+        TRANSFORMERS[f"ТП-{(_i + 1) * 100 + _k + 1} · {_district}"] = {
+            "base": round(_p["base"] * _share, 3), "heat": round(_p["heat"] * _share * _dh, 4),
+            "cold": round(_p["cold"] * _share * _dc, 4), "growth": round(_p["growth"] * _dg, 3),
+            "seed": 1000 + _i * 10 + _k, "district": _district, "feeder": _f, "noise": round(0.12 * _share * 1.3, 4),
+        }
+
 # ---------------------------------------------------------------- погода
 
 def synthetic_temperature(idx: pd.DatetimeIndex, seed: int = 0) -> np.ndarray:
@@ -93,7 +104,7 @@ def synthetic_load(feeder: str, start="2025-01-01", end="2026-12-15") -> pd.Data
 
 
 def _synthetic_full(feeder: str, start: str) -> pd.DataFrame:
-    p = FEEDERS[feeder]
+    p = FEEDERS[feeder] if feeder in FEEDERS else TRANSFORMERS[feeder]
     rng = np.random.default_rng(p["seed"])
     idx = pd.date_range(start, SERIES_END, freq="h", inclusive="left")
     t = synthetic_temperature(idx, p["seed"])
@@ -110,7 +121,7 @@ def _synthetic_full(feeder: str, start: str) -> pd.DataFrame:
     heating = p["cold"] * np.clip(2 - t, 0, None)                    # обогреватели
     years = (idx - idx[0]).days.values / 365.25
     growth = 1 + p["growth"] * years                                  # новые ЖК
-    noise = rng.normal(0, 0.12, len(idx))
+    noise = rng.normal(0, p.get("noise", 0.12), len(idx))
     load = p["base"] * prof * weekend * growth + (cooling + heating) * prof + noise
     # редкие события: самовольные подключения / аварийные переключения (+10–25% на несколько часов)
     for s in rng.choice(len(idx) - 6, size=int(len(idx) / 2500), replace=False):
@@ -166,8 +177,8 @@ def _norm(X: np.ndarray, lvl: np.ndarray) -> np.ndarray:
 
 
 class PeakForecaster:
-    def __init__(self):
-        self.model = HistGradientBoostingRegressor(max_iter=400, learning_rate=0.06, max_leaf_nodes=31, random_state=0)
+    def __init__(self, max_iter: int = 400):
+        self.model = HistGradientBoostingRegressor(max_iter=max_iter, learning_rate=0.06, max_leaf_nodes=31, random_state=0)
         self.sigma = None  # ошибка по горизонтам
         self.clf = None    # отдельный классификатор «будет ли превышение порога»
         self.threshold = None
